@@ -618,7 +618,7 @@ th.num { text-align: right; }
             <th class="drag-col" style="width:34px" data-page-node-id="xwERQE0pzLkiP0EXKKLiEe"></th>
             <th data-page-node-id="ZPxt3XfLqpUnoI0qJJz3s2">基金</th>
             <th class="num" style="width: 64px; text-align: center;" data-page-node-id="49QgngGVjAOPNTsOJ91BoQ">笔数</th>
-            <th class="num" style="width: 108px; text-align: center;" title="该基金净值数据更新到的最后一个交易日（最新净值日）；未加载净值时留空。标橙色 = 落后于最近应公布的交易日，可点「更新」重新拉取。右侧各列指标均以此日净值为「最新」">净值日期</th>
+            <th class="num" style="width: 108px; text-align: center;" title="该基金净值数据更新到的最后一个交易日（最新净值日）；未加载净值时留空。标橙色 = 落后于最近应公布的交易日（交易日 19:00 后即以当天为基准；QDII / 港股通类豁免一个交易日），可点「更新」重新拉取。右侧各列指标均以此日净值为「最新」">净值日期</th>
             <th class="num sortable" data-sort="vsBuy" style="width: 118px; text-align: center;" title="最新净值相对最后一次买入净值的涨跌幅（含分红）；无买入记录时留空" data-page-node-id="fqih3CqaaaLx9Tus9BWTHb">相较于前次买入<span class="sort-arrow" data-arrow="vsBuy" data-page-node-id="xy7k7yfZSfXL7AEYciug1n"></span></th>
             <th class="num sortable" data-sort="vsSell" style="width: 118px; text-align: center;" title="最新净值相对最后一次卖出净值的涨跌幅（含分红）；无卖出记录时留空" data-page-node-id="aQK4F0zHnH6WqLZKmRkVe1">相较于前次卖出<span class="sort-arrow" data-arrow="vsSell" data-page-node-id="pR2dQ8sTn3mYvXcJbW4kLz"></span></th>
             <th class="num sortable" data-sort="mdd" style="width: 130px; text-align: center;" data-page-node-id="UKz6unc3xu8gLhynHosCjy">成立以来最大回撤<span class="sort-arrow" data-arrow="mdd" data-page-node-id="1nlRMTLNBYQ7balZvcUpnS"></span></th>
@@ -2350,7 +2350,7 @@ function fundMetrics(code, now) {
   for (var i = 0; i < state.records.length; i++) {
     if (state.records[i].code === code) recs.push(state.records[i]);
   }
-  var out = { count: recs.length, navDate: '', navTs: null, navDue: '', navStale: false,
+  var out = { count: recs.length, navDate: '', navTs: null, navDue: '', navStale: false, navLaggy: false,
               vsBuy: null, vsSell: null, buyDate: null, sellDate: null, mdd: null, gmmaSignal: null };
   if (fund && fund.points && fund.points.length) {
     // 净值日期 = 该基金净值数据更新到的最后一个交易日（右侧各列指标均以该日净值为「最新」）
@@ -2360,7 +2360,10 @@ function fundMetrics(code, now) {
     // 落后判定：该基金净值日期 < 当前「应当已有」的最新净值日（dueNavTs）。
     // 只标「落后」不标「不等」—— 交易日 20:00 前上游个别基金可能已提前公布当天净值，
     // 此时 date > due 属数据更新，不该标橙。
+    // QDII / 港股通类基金净值天然滞后一个交易日 → 基准再前移一个交易日（豁免 1 个交易日）。
+    out.navLaggy = isLaggyFund(fund.name);
     var due = dueNavTs(now == null ? Date.now() : now);
+    if (due != null && out.navLaggy) due = prevTradingDayTs(due);
     if (due != null) {
       out.navDue = toDateStr(due);
       out.navStale = out.navTs != null && out.navTs < due;
@@ -2450,7 +2453,9 @@ function renderFundTable() {
     } else if (m.navStale) {
       navDateHtml = '<span data-stale="1" style="color:var(--warn);font-weight:600;font-variant-numeric:tabular-nums" title="' +
         escapeHtml('净值数据截至 ' + m.navDate + '，落后于最近应公布的交易日 ' + m.navDue +
-                   '；可点「更新」重新拉取（法定节假日可能误标）') + '">' +
+                   '；可点「更新」重新拉取' +
+                   (m.navLaggy ? '（QDII / 港股通类，基准已按天然滞后顺延一个交易日）' : '') +
+                   '（法定节假日可能误标）') + '">' +
         escapeHtml(m.navDate) + '</span>';
     } else {
       navDateHtml = '<span data-stale="0" style="font-variant-numeric:tabular-nums" title="' +
@@ -3854,7 +3859,8 @@ function seedDemoData() {
    判定全部为纯函数，只读 state 与传入时间，不改数据、不调渲染。
    ================================================================ */
 
-var NAV_PUBLISH_HOUR = 20;   // 净值公布时段起点（晚 20:00 后视为「今天该有了」）
+var NAV_PUBLISH_HOUR = 20;   // 净值公布时段起点（晚 20:00 后视为「今天该有了」，用于自动刷新）
+var NAV_SETTLE_HOUR = 19;    // 「净值日期」标橙的基准时点（交易日收盘结算后即以当天为基准）
 var AUTO_REFRESH_MAX = 20;   // 单次打开页面最多自动重拉的基金只数（防极端情况打爆上游）
 var autoRefreshTried = {};   // 本次页面会话已尝试过的基金：{ code: true }
 
@@ -3878,9 +3884,12 @@ function expectedNavTs(now) {
   var d = new Date(now);
   var todayTs = dateStrToTs(toDateStr(now));
   if (d.getHours() >= NAV_PUBLISH_HOUR) return todayTs;   // 今晚 20:00 后，今天净值应已公布
+  return prevTradingDayTs(todayTs);                      // 还没到公布时段 → 上一个交易日
+}
 
-  // 今天还没到公布时间 → 目标 = 上一个交易日（跳过周末）
-  var probe = todayTs - MS_DAY;
+/** 纯函数：给定时日之前的一个交易日（跳过周末；法定节假日无法离线判定，仅按周一~周五推算） */
+function prevTradingDayTs(ts) {
+  var probe = dateStrToTs(toDateStr(ts)) - MS_DAY;
   for (var i = 0; i < 7; i++) {
     if (isTradingDayTs(probe)) return probe;
     probe -= MS_DAY;
@@ -3889,21 +3898,34 @@ function expectedNavTs(now) {
 }
 
 /**
- * 纯函数：当前时间点「应当已有的最新净值日」（展示侧基准，用于判断列表里的净值日期是否落后）。
+ * 纯函数：当前时间点「应当已有的最新净值日」—— 列表「净值日期」是否标橙的基准日。
  *
- * 与 expectedNavTs() 同口径（交易日 20:00 前算上一个交易日），唯一区别：
- * 周末 expectedNavTs() 返回 null（那是不该发请求的语义），而展示需要的是一个确定的基准日，
- * 因此这里回退到最近的周五 —— 否则周末就无从判断哪只基金的净值日期落后了。
+ * 交易日过了 NAV_SETTLE_HOUR（19:00，已收盘、日终净值进入结算）→ 基准 = 当天
+ * 交易日 19:00 之前 → 基准 = 上一个交易日（跳过周末）
+ * 周末 → 基准 = 最近的周五
  *
- * 已知边界：法定节假日无法离线判定（需交易日历），节假日会被算作交易日，
- * 因此长假期间可能把「其实是最新」的净值日期标为落后 —— 只影响提示颜色，不影响数据。
+ * 与 expectedNavTs() 的分工（两者故意不同）：
+ *   expectedNavTs() 管「该不该向发起上游请求」，以 20:00 公布时段为界，周末返回 null（不误拉）；
+ *   dueNavTs() 管「表格里该不该标橙」，需要一个确定的基准日，且时点更早（19:00），
+ *   这样收盘后就能先提示「今天的净值还没拉到」，不必等到 20:00。
+ *   自动刷新仍按 NAV_PUBLISH_HOUR（20:00）判断 —— 19:00 去拉上游通常空手而归，白费请求。
+ *
+ * 已知边界：法定节假日无法离线判定（需交易日历），长假期间会按工作日推算，可能误标。
  */
 function dueNavTs(now) {
-  var t = expectedNavTs(now);
-  if (t != null) return t;
-  var wd = new Date(now).getDay();                       // 0 = 周日, 6 = 周六
-  var back = wd === 0 ? 2 : 1;                           // 周日 / 周六 → 回退到最近的周五
-  return dateStrToTs(toDateStr(now)) - back * MS_DAY;
+  var t = now == null ? Date.now() : now;
+  var d = new Date(t);
+  var todayTs = dateStrToTs(toDateStr(t));
+  if (isTradingDayTs(t)) {
+    if (d.getHours() >= NAV_SETTLE_HOUR) return todayTs;   // 交易日已收盘 → 今天净值「应该有」
+    return prevTradingDayTs(todayTs);                      // 还没收盘 → 上一交易日
+  }
+  return prevTradingDayTs(todayTs);                        // 周末 → 最近的周五
+}
+
+/** 纯函数：QDII / 港股通类基金（净值天然滞后一个交易日，标橙基准再前移一个交易日） */
+function isLaggyFund(name) {
+  return /QDII|港股通/i.test(String(name == null ? '' : name));
 }
 
 /**

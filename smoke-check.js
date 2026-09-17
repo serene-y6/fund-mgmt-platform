@@ -1297,6 +1297,7 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
   const STUB =
     'var MS_DAY = 24 * 3600 * 1000;\n' +
     'var NAV_PUBLISH_HOUR = 20;\n' +
+    'var NAV_SETTLE_HOUR = 19;\n' +
     'var GMMA_SIGNAL_WINDOW = 10;\n' +
     'var state = { funds: {}, records: [] };\n' +
     'function latestPoint(p){return p&&p.length?p[p.length-1]:null;}\n' +
@@ -1308,8 +1309,10 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
     'function computeDrawdownMap(){return {};}\n' +
     'function gmmaRecentCross(){return null;}\n' +
     (extract('isTradingDayTs') || '') + '\n' +
+    (extract('prevTradingDayTs') || '') + '\n' +
     (extract('expectedNavTs') || '') + '\n' +
-    (extract('dueNavTs') || '') + '\n';
+    (extract('dueNavTs') || '') + '\n' +
+    (extract('isLaggyFund') || '') + '\n';
 
   let fm = null;
   try {
@@ -1361,10 +1364,16 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
 {
   // --- 静态结构 ---
   ok('存在基准日纯函数 dueNavTs', /function\s+dueNavTs\s*\(now\)\s*\{/.test(html));
-  ok('dueNavTs 复用 expectedNavTs 的口径（交易日 20:00 前算上一交易日）',
-     /function\s+dueNavTs[\s\S]{0,400}?var t = expectedNavTs\(now\);/.test(html));
-  ok('dueNavTs 周末回退到最近的周五（展示需要确定基准日）',
-     /var back = wd === 0 \? 2 : 1;/.test(html) && /周日 \/ 周六 → 回退到最近的周五/.test(html));
+  ok('dueNavTs 用独立的结算时点 NAV_SETTLE_HOUR = 19（不与自动刷新的 20:00 混用）',
+     /var NAV_SETTLE_HOUR = 19;/.test(html) && /d\.getHours\(\) >= NAV_SETTLE_HOUR\) return todayTs;/.test(html));
+  ok('存在上一个交易日纯函数 prevTradingDayTs（跳过周末）',
+     /function\s+prevTradingDayTs\s*\(ts\)\s*\{/.test(html) && /return prevTradingDayTs\(todayTs\);/.test(html));
+  ok('dueNavTs / expectedNavTs 分工在注释中写清（标橙 vs 是否发请求）',
+     /expectedNavTs\(\) 管「该不该向发起上游请求」/.test(html) &&
+     /dueNavTs\(\) 管「表格里该不该标橙」/.test(html));
+  ok('QDII / 港股通豁免：基准再前移一个交易日（isLaggyFund）',
+     /function\s+isLaggyFund\s*\(name\)\s*\{/.test(html) && /QDII\|港股通/.test(html) &&
+     /if \(due != null && out\.navLaggy\) due = prevTradingDayTs\(due\);/.test(html));
   ok('expectedNavTs 注释与实现一致（周末返回 null，基准由 dueNavTs 兜底）',
      /周末：返回 null（结论不明确，不误拉上游）/.test(html) &&
      !/非交易日（周末）：目标回退到最近一个周五/.test(html));
@@ -1376,6 +1385,10 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
      /data-stale="1"/.test(html) && /data-stale="0"/.test(html));
   ok('悬停说明落后口径与处理方式（点「更新」，并注明节假日可能误标）',
      /落后于最近应公布的交易日 ' \+ m\.navDue/.test(html) && /法定节假日可能误标/.test(html));
+  ok('QDII 标橙时悬停注明「基准已按天然滞后顺延一个交易日」',
+     /QDII \/ 港股通类，基准已按天然滞后顺延一个交易日/.test(html));
+  ok('列头 title 说明基准时点（交易日 19:00 后以当天为基准）',
+     /交易日 19:00 后即以当天为基准/.test(html));
   ok('列头 title 说明标橙含义', /标橙色 = 落后于最近应公布的交易日/.test(html));
   ok('fundMetrics 同时给出 navDue / navStale',
      /navDue: '', navStale: false/.test(html) && /out\.navDue = toDateStr\(due\)/.test(html));
@@ -1419,6 +1432,13 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
        api.dueNavTs(at('2026-09-15', 10)) === dsTs('2026-09-14'));
     ok('周二 21:00 → 基准为当天',
        api.dueNavTs(at('2026-09-15', 21)) === dsTs('2026-09-15'));
+    ok('周二 19:00（结算时点）→ 基准即当天',
+       api.dueNavTs(at('2026-09-15', 19)) === dsTs('2026-09-15'));
+    ok('周二 18:59 → 仍以周一为基准（未到结算时点）',
+       api.dueNavTs(at('2026-09-15', 18) + 59 * 60 * 1000) === dsTs('2026-09-14'));
+    ok('自动刷新的口径不受影响（仍以 20:00 公布时段为界）',
+       api.expectedNavTs(at('2026-09-15', 19)) === dsTs('2026-09-14') &&
+       api.expectedNavTs(at('2026-09-15', 20)) === dsTs('2026-09-15'));
     ok('周六 → 基准为周五（expectedNavTs 此时为 null）',
        api.dueNavTs(at('2026-09-12', 21)) === dsTs('2026-09-11') &&
        api.expectedNavTs(at('2026-09-12', 21)) === null);
@@ -1434,6 +1454,7 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
   const STUB =
     'var MS_DAY = 24 * 3600 * 1000;\n' +
     'var NAV_PUBLISH_HOUR = 20;\n' +
+    'var NAV_SETTLE_HOUR = 19;\n' +
     'var GMMA_SIGNAL_WINDOW = 10;\n' +
     'var state = { funds: {}, records: [] };\n' +
     'function toDateStr(ts){if(ts==null||ts==="")return "";var d=new Date(ts);var m=d.getMonth()+1,day=d.getDate();' +
@@ -1445,8 +1466,10 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
     'function computeDrawdownMap(){return {};}\n' +
     'function gmmaRecentCross(){return null;}\n' +
     (extract('isTradingDayTs') || '') + '\n' +
+    (extract('prevTradingDayTs') || '') + '\n' +
     (extract('expectedNavTs') || '') + '\n' +
-    (extract('dueNavTs') || '') + '\n';
+    (extract('dueNavTs') || '') + '\n' +
+    (extract('isLaggyFund') || '') + '\n';
 
   let fm = null;
   try {
@@ -1460,8 +1483,8 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
   if (fm) {
     const dsTs = (s) => { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); };
     const at = (dateStr, hour) => dsTs(dateStr) + hour * 3600 * 1000;
-    const setFund = (dateStr) => fm.setState({
-      funds: { '110022': { code: '110022', name: 'A', points: [{ ts: dsTs(dateStr), nav: 1 }] } },
+    const setFund = (dateStr, name) => fm.setState({
+      funds: { '110022': { code: '110022', name: name || 'A', points: [{ ts: dsTs(dateStr), nav: 1 }] } },
       records: []
     });
 
@@ -1478,8 +1501,34 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
 
     setFund('2026-09-14');
     const mC = fm.fundMetrics('110022', at('2026-09-15', 10));
-    ok('交易日 20:00 前，基准回落上一交易日 → 持有上一交易日净值不标橙',
+    ok('交易日 19:00 前，基准回落上一交易日 → 持有上一交易日净值不标橙',
        mC.navStale === false && mC.navDue === '2026-09-14');
+
+    // 结算时点 19:00 的边界（周四 09-17 / 周三 09-16）
+    setFund('2026-09-16');
+    const mC2 = fm.fundMetrics('110022', at('2026-09-17', 19));
+    ok('交易日 19:00（结算时点）→ 基准 = 当天，09-16 的净值标橙',
+       mC2.navStale === true && mC2.navDue === '2026-09-17');
+    const mC3 = fm.fundMetrics('110022', at('2026-09-17', 18));
+    ok('交易日 18:00（未到结算时点）→ 基准 = 09-16，不标橙',
+       mC3.navStale === false && mC3.navDue === '2026-09-16');
+
+    // QDII / 港股通豁免：基准再前移一个交易日
+    setFund('2026-09-16', '南方纳斯达克100指数发起(QDII)A');
+    const mQ1 = fm.fundMetrics('110022', at('2026-09-17', 19));
+    ok('QDII 落后一个交易日 → 视为天然滞后，不标橙',
+       mQ1.navLaggy === true && mQ1.navStale === false && mQ1.navDue === '2026-09-16');
+    setFund('2026-09-16', 'A');
+    const mQ2 = fm.fundMetrics('110022', at('2026-09-17', 19));
+    ok('同样的净值日期，非 QDII 仍标橙（豁免只作用于 QDII / 港股通）',
+       mQ2.navLaggy === false && mQ2.navStale === true);
+    setFund('2026-09-15', '天弘标普500发起(QDII-FOF)A');
+    const mQ3 = fm.fundMetrics('110022', at('2026-09-17', 19));
+    ok('QDII 落后两个交易日 → 超出天然滞后，仍标橙',
+       mQ3.navStale === true && mQ3.navDue === '2026-09-16');
+    setFund('2026-09-16', '易方达中证港股通央企红利ETF联接A');
+    const mQ4 = fm.fundMetrics('110022', at('2026-09-17', 19));
+    ok('名称含「港股通」同样豁免', mQ4.navLaggy === true && mQ4.navStale === false);
 
     setFund('2026-09-15');
     const mD = fm.fundMetrics('110022', at('2026-09-15', 10));
