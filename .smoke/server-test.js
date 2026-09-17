@@ -188,6 +188,94 @@ function rmrf(p) {
         Object.keys(g4.json.data.dismissedTodos).length === 0,
         JSON.stringify(g4.json.data.dismissedTodos));
 
+  /* ---------- 2d. 自定义类别（categories / fundCat） ---------- */
+  console.log('\n【2d】自定义类别持久化');
+  const saveCats = await req('POST', '/api/store', {
+    rev: g4.json.rev, records: legacy.records.slice(),
+    categories: [{ id: 'c1', name: '宽基' }, { id: 'c2', name: '行业' }],
+    fundCat: { '110022': 'c1' },
+  });
+  check('保存自定义类别与基金归类（不报错）', saveCats.status === 200, 'status=' + saveCats.status);
+  const g5 = await req('GET', '/api/store');
+  check('类别可读回（顺序与名称保持不变）',
+        Array.isArray(g5.json.data.categories) && g5.json.data.categories.length === 2 &&
+        g5.json.data.categories[0].id === 'c1' && g5.json.data.categories[1].name === '行业',
+        JSON.stringify(g5.json.data.categories));
+  check('基金 → 类别映射可读回',
+        !!(g5.json.data.fundCat && g5.json.data.fundCat['110022'] === 'c1'),
+        JSON.stringify(g5.json.data.fundCat));
+
+  const dirtyCat = await req('POST', '/api/store', {
+    rev: g5.json.rev, records: legacy.records.slice(),
+    categories: [
+      { id: 'c1', name: '  宽基  ' },
+      { id: 'c1', name: '重复 id 应被丢弃' },
+      { id: 'c2', name: '   ' },
+      { id: 'c3', name: '一二三四五六七八九十一二三' },
+      { name: '没有 id' },
+      'not-an-object',
+      null,
+    ],
+    fundCat: { '110022': 'c9', '110026': 'c1', 'dead': null, '': 'c1' },
+  });
+  check('含脏值的类别数据可保存（不报错）', dirtyCat.status === 200, 'status=' + dirtyCat.status);
+  const g6 = await req('GET', '/api/store');
+  const gc = g6.json.data.categories || [];
+  check('重复 id / 空名 / 无 id / 非对象一律丢弃',
+        gc.length === 2 && gc[0].id === 'c1' && gc[1].id === 'c3',
+        JSON.stringify(gc));
+  check('类别名去首尾空白', gc.length === 2 && gc[0].name === '宽基', JSON.stringify(gc[0] || null));
+  check('类别名超长截断到 12 字',
+        gc.length === 2 && gc[1].name.length === 12, gc.length === 2 ? gc[1].name : 'n/a');
+  const gfc = g6.json.data.fundCat || {};
+  check('悬空映射（指向已删类别）与空键被丢弃，有效映射保留',
+        gfc['110022'] === undefined && gfc['110026'] === 'c1' &&
+        gfc['dead'] === undefined && gfc[''] === undefined,
+        JSON.stringify(gfc));
+
+  const manyCats = [];
+  for (let i = 0; i < 40; i++) manyCats.push({ id: 'x' + i, name: '类' + i });
+  const saveMany = await req('POST', '/api/store', {
+    rev: g6.json.rev, records: legacy.records.slice(), categories: manyCats,
+  });
+  const g7 = await req('GET', '/api/store');
+  check('类别数量上限 30（超出部分丢弃）',
+        saveMany.status === 200 && g7.json.data.categories.length === 30,
+        'n=' + (g7.json.data.categories ? g7.json.data.categories.length : 'null'));
+
+  const noCats = await req('POST', '/api/store', { rev: g7.json.rev, records: legacy.records.slice() });
+  const g8 = await req('GET', '/api/store');
+  check('缺省时回落为空数组 / 空对象（旧版数据兼容）',
+        noCats.status === 200 && Array.isArray(g8.json.data.categories) &&
+        g8.json.data.categories.length === 0 && !!g8.json.data.fundCat &&
+        Object.keys(g8.json.data.fundCat).length === 0,
+        JSON.stringify(g8.json.data.categories) + ' / ' + JSON.stringify(g8.json.data.fundCat));
+
+  /* ---------- 2e. 分组收起状态（catCollapsed） ---------- */
+  console.log('\n【2e】分组收起状态持久化');
+  const saveCollapsed = await req('POST', '/api/store', {
+    rev: g8.json.rev, records: legacy.records.slice(),
+    categories: [{ id: 'c1', name: '宽基' }, { id: 'c2', name: '行业' }],
+    fundCat: { '110022': 'c1' },
+    catCollapsed: { c1: true, '': true, gone: true, c2: 'yes', c3: 1, c4: false },
+  });
+  check('保存分组收起状态（不报错）', saveCollapsed.status === 200, 'status=' + saveCollapsed.status);
+  const g9 = await req('GET', '/api/store');
+  const cc = g9.json.data.catCollapsed || {};
+  check('收起状态可读回：true 保留、未分类组的空串键放行',
+        cc['c1'] === true && cc[''] === true, JSON.stringify(cc));
+  check('失效分组与非 true 值一律丢弃（字符串 / 数字 / false / 已删类别）',
+        cc['gone'] === undefined && cc['c2'] === undefined &&
+        cc['c3'] === undefined && cc['c4'] === undefined,
+        JSON.stringify(cc));
+
+  const noCc = await req('POST', '/api/store', { rev: g9.json.rev, records: legacy.records.slice() });
+  const g10 = await req('GET', '/api/store');
+  check('缺省时收起状态回落为空对象（旧版数据兼容）',
+        noCc.status === 200 && !!g10.json.data.catCollapsed &&
+        Object.keys(g10.json.data.catCollapsed).length === 0,
+        JSON.stringify(g10.json.data.catCollapsed));
+
   console.log('\n【2b】写入前快照');
   const backupDir = path.join(TMP, 'backups');
   const snaps = fs.existsSync(backupDir) ? fs.readdirSync(backupDir).filter((f) => f.indexOf('records-') === 0) : [];

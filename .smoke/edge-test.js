@@ -327,6 +327,277 @@ function boot(opts) {
     window.close();
   }
 
+  /* ---------- 自定义类别：脏数据 / 上限 / 大数据量 ---------- */
+  console.log('\n【N】自定义类别：脏数据与上限');
+
+  const CAT_POINTS = [{ ts: ts('2026-01-01'), nav: 1.0 }, { ts: ts('2026-01-02'), nav: 1.1 }];
+
+  {
+    // 脏数据：重复 id / 空名 / 非对象 / 悬空映射 —— 加载后必须被清洗且不崩
+    const { window, doc, errors } = boot({
+      store: {
+        version: 2, rev: 1,
+        records: [
+          { id: 'a', code: '999999', type: 'buy', date: '2026-01-01', amount: 1000, note: '' },
+          { id: 'b', code: '888888', type: 'buy', date: '2026-01-02', amount: 1000, note: '' },
+        ],
+        currentCode: '999999', fundOrder: ['999999', '888888'], fundPinned: {},
+        fundSort: { key: '', dir: 'desc' },
+        categories: [
+          { id: 'c1', name: '  宽基  ' },
+          { id: 'c1', name: '重复 id 应丢弃' },
+          { id: 'c2', name: '   ' },
+          null,
+          'not-an-object',
+          { id: 'c3', name: '一二三四五六七八九十一二三' },
+          { name: '没有 id' },
+        ],
+        fundCat: { '999999': 'cX', '888888': 'c1', '': 'c1', ghost: null },
+      },
+      fund: makeFund(CAT_POINTS),
+    });
+    await wait(1300);
+
+    check('脏类别数据不导致启动异常',
+          errors.filter((e) => !/Not implemented|Could not parse CSS/i.test(e)).length === 0,
+          errors.slice(0, 2).join(' | '));
+
+    const trs = Array.from(doc.querySelectorAll('#fundBody tr'));
+    const catRows = trs.filter((t) => (t.getAttribute('class') || '').indexOf('cat-row') >= 0);
+    check('重复 id / 空名 / 无 id / 非对象项被清洗（= 2 个自定义类别 + 末位未分类）',
+          catRows.length === 3, 'catRows=' + catRows.length);
+    const truncated = '一二三四五六七八九十一二三'.slice(0, 12);
+    check('类别名去首尾空白', /宽基/.test(catRows[0].textContent) && !/^\s|\s$/.test(catRows[0].textContent.trim()),
+          catRows[0].textContent.trim());
+    check('类别名超长截断到 12 字（第 13 个字不再出现）',
+          catRows[1].textContent.indexOf(truncated) >= 0 &&
+          catRows[1].textContent.indexOf(truncated + '三') < 0,
+          catRows[1].textContent.trim());
+    check('未分类（空 id）分组恒排最后，且只有一个',
+          catRows[catRows.length - 1].getAttribute('data-cat') === '' &&
+          catRows.filter((t) => t.getAttribute('data-cat') === '').length === 1,
+          catRows.map((t) => t.getAttribute('data-cat')).join(','));
+
+    const noneGroup = [];
+    let cur = null;
+    for (const t of trs) {
+      const cls = t.getAttribute('class') || '';
+      if (cls.indexOf('cat-row') >= 0) cur = t.getAttribute('data-cat');
+      else if (t.getAttribute('data-code') && cur === '') noneGroup.push(t.getAttribute('data-code'));
+    }
+    check('悬空映射（指向不存在的类别）的基金回落「未分类」',
+          noneGroup.indexOf('999999') >= 0, 'none=' + noneGroup.join(','));
+    check('有效映射的基金仍在自定义类别下',
+          noneGroup.indexOf('888888') < 0, 'none=' + noneGroup.join(','));
+    window.close();
+  }
+
+  {
+    // 上限：40 个类别只保留 30 个
+    const many = [];
+    for (let i = 0; i < 40; i++) many.push({ id: 'k' + i, name: '类' + i });
+    const { window, doc, errors } = boot({
+      store: {
+        version: 2, rev: 1,
+        records: [{ id: 'a', code: '999999', type: 'buy', date: '2026-01-01', amount: 1000, note: '' }],
+        currentCode: '999999', fundOrder: ['999999'], fundPinned: {}, fundSort: { key: '', dir: 'desc' },
+        categories: many, fundCat: { '999999': 'k7' },
+      },
+      fund: makeFund(CAT_POINTS),
+    });
+    await wait(1300);
+    const catRows = Array.from(doc.querySelectorAll('#fundBody tr.cat-row'));
+    check('类别数量上限 30（超出部分丢弃，不含未分类）', catRows.length === 31, 'n=' + catRows.length);
+    check('30 个类别仍能正常渲染（不崩、无异常）',
+          errors.filter((e) => !/Not implemented|Could not parse CSS/i.test(e)).length === 0,
+          errors.slice(0, 2).join(' | '));
+    check('上限内保留的是靠前的类别（按定义顺序）',
+          catRows[0].getAttribute('data-cat') === 'k0' && catRows[29].getAttribute('data-cat') === 'k29',
+          catRows[0].getAttribute('data-cat') + '...' + catRows[29].getAttribute('data-cat'));
+    window.close();
+  }
+
+  {
+    // 大数据量：200 只基金 × 30 个类别
+    const codes2 = [];
+    const recs = [];
+    for (let i = 0; i < 200; i++) {
+      const c = String(800000 + i);
+      codes2.push(c);
+      recs.push({ id: 'r' + i, code: c, type: 'buy', date: '2026-01-01', amount: 1000, note: '' });
+    }
+    const cats2 = [];
+    const map = {};
+    for (let i = 0; i < 30; i++) cats2.push({ id: 'k' + i, name: '类' + i });
+    for (let i = 0; i < codes2.length; i++) map[codes2[i]] = 'k' + (i % 30);
+
+    const t0 = Date.now();
+    const { window, doc } = boot({
+      store: {
+        version: 2, rev: 1, records: recs, currentCode: codes2[0], fundOrder: codes2.slice(),
+        fundPinned: {}, fundSort: { key: '', dir: 'desc' }, categories: cats2, fundCat: map,
+      },
+      fund: makeFund(CAT_POINTS),
+    });
+    await wait(1500);
+    const ms = Date.now() - t0;
+
+    // 注意：本文件的 /api/fund/nav 桩固定回显 999999，boot 会自动补拉当前基金净值，
+    // 因此渲染出的基金数 = 200 + 1（999999 归类为空，落在未分类），下面按实际分组核对。
+    check('200 只基金 × 30 个类别：每只基金的基金行都渲染出来了',
+          codes2.every((c) => !!doc.querySelector('#fundBody tr[data-code="' + c + '"]')),
+          'rows=' + doc.querySelectorAll('#fundBody tr[data-code]').length);
+    check('分组行数 = 30 个类别 + 1 个未分类',
+          doc.querySelectorAll('#fundBody tr.cat-row').length === 31,
+          'n=' + doc.querySelectorAll('#fundBody tr.cat-row').length);
+
+    const groupSizes = {};
+    const expect = {};
+    let curCat = null;
+    for (let i = 0; i < 30; i++) expect['k' + i] = 0;
+    for (let i = 0; i < codes2.length; i++) expect['k' + (i % 30)]++;
+    for (const tr of Array.from(doc.querySelectorAll('#fundBody tr'))) {
+      if ((tr.getAttribute('class') || '').indexOf('cat-row') >= 0) {
+        curCat = tr.getAttribute('data-cat');
+        groupSizes[curCat] = 0;
+      } else if (tr.getAttribute('data-code') && curCat !== null) {
+        groupSizes[curCat] = (groupSizes[curCat] || 0) + 1;
+      }
+    }
+    check('每个类别分到的基金数量与映射完全一致',
+          Object.keys(expect).every((k) => groupSizes[k] === expect[k]),
+          JSON.stringify(groupSizes) + ' expect=' + JSON.stringify(expect));
+    check('分组不丢基金：各组数量之和 = 渲染出的基金行总数',
+          Object.keys(groupSizes).reduce((a, k) => a + groupSizes[k], 0) ===
+          doc.querySelectorAll('#fundBody tr[data-code]').length,
+          'sum=' + Object.keys(groupSizes).reduce((a, k) => a + groupSizes[k], 0) +
+          ' rows=' + doc.querySelectorAll('#fundBody tr[data-code]').length);
+    check('大数据量渲染 < 5 秒', ms < 5000, 'ms=' + ms);
+    window.close();
+  }
+
+  /* ---------- 自定义类别：收起状态的持久化 / 脏数据 / 大数据量 ---------- */
+  console.log('\n【N2】自定义类别：收起状态持久化与脏数据');
+
+  {
+    // 脏收起值：字符串 / 已失效分组 / false 都应被丢弃，只有 true 生效
+    const { window, doc, errors } = boot({
+      store: {
+        version: 2, rev: 1,
+        records: [{ id: 'a', code: '999999', type: 'buy', date: '2026-01-01', amount: 1000, note: '' }],
+        currentCode: '999999', fundOrder: ['999999'], fundPinned: {}, fundSort: { key: '', dir: 'desc' },
+        categories: [{ id: 'c1', name: '宽基' }, { id: 'c2', name: '行业' }],
+        fundCat: { '999999': 'c1' },
+        catCollapsed: { c1: true, gone: true, c2: 'yes', '': false, c3: 1 },
+      },
+      fund: makeFund(CAT_POINTS),
+    });
+    await wait(1300);
+
+    const catRows = Array.from(doc.querySelectorAll('#fundBody tr.cat-row'));
+    const byId = {};
+    catRows.forEach((t) => { byId[t.getAttribute('data-cat')] = t; });
+    check('启动时带收起标记的分组即为收起态',
+          !!byId['c1'] && byId['c1'].getAttribute('data-collapsed') === '1' &&
+          byId['c1'].getAttribute('class').indexOf('is-collapsed') >= 0,
+          byId['c1'] ? byId['c1'].getAttribute('class') : 'missing');
+    check('收起的分组不渲染组内基金行',
+          !doc.querySelector('#fundBody tr[data-code="999999"]'));
+    check('未标记 / 值为非 true 的分组保持展开',
+          byId['c2'].getAttribute('data-collapsed') === '0' &&
+          byId[''].getAttribute('data-collapsed') === '0',
+          catRows.map((t) => t.getAttribute('data-cat') + ':' + t.getAttribute('data-collapsed')).join(','));
+    check('失效分组（类别已不存在）不产生幽灵分组标题行',
+          catRows.length === 3 && !byId['gone'] && !byId['c3'],
+          'catRows=' + catRows.length);
+    check('收起状态含脏值也不导致启动异常',
+          errors.filter((e) => !/Not implemented|Could not parse CSS/i.test(e)).length === 0,
+          errors.slice(0, 2).join(' | '));
+    window.close();
+  }
+
+  {
+    // 收起 → 落库 → 用同一份数据重新打开页面，应保持收起
+    const first = boot({
+      store: {
+        version: 2, rev: 1,
+        records: [{ id: 'a', code: '999999', type: 'buy', date: '2026-01-01', amount: 1000, note: '' }],
+        currentCode: '999999', fundOrder: ['999999'], fundPinned: {}, fundSort: { key: '', dir: 'desc' },
+        categories: [{ id: 'c1', name: '宽基' }], fundCat: { '999999': 'c1' }, catCollapsed: {},
+      },
+      fund: makeFund(CAT_POINTS),
+    });
+    await wait(1300);
+    const row1 = first.doc.querySelector('#fundBody tr.cat-row[data-cat="c1"]');
+    check('初始为展开态', !!row1 && row1.getAttribute('data-collapsed') === '0');
+    row1.dispatchEvent(new first.window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('点击标题行后收起并落库',
+          first.storeRef.data.catCollapsed['c1'] === true &&
+          first.doc.querySelector('#fundBody tr.cat-row[data-cat="c1"]').getAttribute('data-collapsed') === '1',
+          JSON.stringify(first.storeRef.data.catCollapsed));
+    const persisted = JSON.parse(JSON.stringify(first.storeRef.data));
+    first.window.close();
+
+    const second = boot({ store: persisted, fund: makeFund(CAT_POINTS) });
+    await wait(1300);
+    const row2 = second.doc.querySelector('#fundBody tr.cat-row[data-cat="c1"]');
+    check('重新打开页面后仍是收起态（持久化生效）',
+          !!row2 && row2.getAttribute('data-collapsed') === '1',
+          row2 ? row2.getAttribute('data-collapsed') : 'missing');
+    check('重新打开后收起组的基金行仍隐藏',
+          !second.doc.querySelector('#fundBody tr[data-code="999999"]'));
+    check('重新打开后未分类组照常展开', (function () {
+      const none = second.doc.querySelector('#fundBody tr.cat-row[data-cat=""]');
+      return !!none && none.getAttribute('data-collapsed') === '0';
+    })());
+    second.window.close();
+  }
+
+  {
+    // 全部收起 + 大数据量：30 个类别 + 未分类全部收起，只渲染 31 行标题行
+    const codes3 = [];
+    const recs = [];
+    for (let i = 0; i < 200; i++) {
+      const c = String(700000 + i);
+      codes3.push(c);
+      recs.push({ id: 'r' + i, code: c, type: 'buy', date: '2026-01-01', amount: 1000, note: '' });
+    }
+    const cats3 = [];
+    const map = {};
+    const collapsed = { '': true };
+    for (let i = 0; i < 30; i++) { cats3.push({ id: 'k' + i, name: '类' + i }); collapsed['k' + i] = true; }
+    for (let i = 0; i < codes3.length; i++) map[codes3[i]] = 'k' + (i % 30);
+
+    const t0 = Date.now();
+    const { window, doc } = boot({
+      store: {
+        version: 2, rev: 1, records: recs, currentCode: codes3[0], fundOrder: codes3.slice(),
+        fundPinned: {}, fundSort: { key: '', dir: 'desc' },
+        categories: cats3, fundCat: map, catCollapsed: collapsed,
+      },
+      fund: makeFund(CAT_POINTS),
+    });
+    await wait(1500);
+    const ms = Date.now() - t0;
+
+    check('全部收起时 200 只基金的组内行一律不渲染',
+          doc.querySelectorAll('#fundBody tr[data-code]').length === 0,
+          'rows=' + doc.querySelectorAll('#fundBody tr[data-code]').length);
+    check('全部收起时只渲染 30 个类别 + 未分类共 31 行标题行',
+          doc.querySelectorAll('#fundBody tr.cat-row').length === 31,
+          'n=' + doc.querySelectorAll('#fundBody tr.cat-row').length);
+    check('全部收起的标题行都带 is-collapsed 与 data-collapsed=1',
+          Array.from(doc.querySelectorAll('#fundBody tr.cat-row'))
+            .every((t) => t.getAttribute('data-collapsed') === '1' && t.getAttribute('class').indexOf('is-collapsed') >= 0));
+    check('全部收起不渲染任何空组占位行', doc.querySelectorAll('#fundBody tr.cat-empty').length === 0,
+          'n=' + doc.querySelectorAll('#fundBody tr.cat-empty').length);
+    check('全部收起后标题行仍显示各组数量（信息不丢）',
+          Array.from(doc.querySelectorAll('#fundBody tr.cat-row')).every((t) => /\d+\s*只/.test(t.textContent)));
+    check('全部收起下渲染 < 5 秒', ms < 5000, 'ms=' + ms);
+    window.close();
+  }
+
   console.log('\n' + '='.repeat(58));
   console.log('  边界测试：通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   console.log('='.repeat(58) + '\n');

@@ -226,6 +226,40 @@ th.sortable:hover { color: var(--text); }
 .pin-star { color: var(--warn); }
 .fund-updating { opacity: .5; pointer-events: none; }
 
+/* 我的基金：卡片头部工具区（提示文案 + 新建类别 / 批量管理） */
+.card-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* 我的基金：自定义类别（分组区块 + 拖拽归类 + 展开收起） */
+.funds tr.cat-row > td {
+  background: var(--bg-soft);
+  border-top: 1px solid var(--border-soft);
+  padding: 7px 10px !important;
+  border-radius: 0;
+}
+.funds tr.cat-row { cursor: pointer; }
+.funds tr.cat-row:hover > td { background: var(--card-hover); }
+.funds tr.cat-row.is-drop > td { box-shadow: inset 3px 0 0 var(--accent); background: var(--card-hover); }
+/* 类别名比基金名更醒目：更大字号 + 更亮的主文字色 + 更粗字重 */
+.cat-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14.5px; font-weight: 700; color: var(--text);
+  letter-spacing: .2px;
+}
+.cat-caret { display: inline-flex; flex: 0 0 auto; color: var(--text-dim); transition: transform .15s ease; }
+.cat-caret.is-collapsed { transform: rotate(-90deg); }
+.cat-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+.cat-dot.is-none { background: var(--text-faint); }
+.cat-n { font-size: 12px; font-weight: 400; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.cat-tools { margin-left: auto; display: flex; gap: 4px; cursor: default; }
+.cat-tools .btn { padding: 1px 8px; font-size: 11.5px; }
+.funds tr.cat-empty > td {
+  color: var(--text-faint); font-size: 12.5px;
+  padding: 7px 10px !important; white-space: normal;
+}
+.funds tr.cat-empty.is-drop > td { color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.pick-col { width: 34px; }
+.pick-box { display: inline-flex; vertical-align: middle; cursor: pointer; }
+
 /* 批量管理 */
 .batch-bar {
   display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
@@ -550,6 +584,9 @@ th.num { text-align: right; }
   table.rec td.num { text-align: right; }
   .rec-actions { justify-content: flex-end; margin-top: 6px; }
   .drag-col, .drag-handle { display: none; }
+  /* 批量模式下勾选列必须可用（拖拽手柄在移动端本就隐藏，改用置顶替代） */
+  .funds td.pick-col { display: table-cell !important; }
+  .cat-title { flex-wrap: wrap; }
   #fundSortHint { display: none; }
   .batch-bar { align-items: stretch; flex-direction: column; }
   .batch-select { width: 100%; }
@@ -609,7 +646,33 @@ th.num { text-align: right; }
         我的基金
         <span style="font-size:13px;font-weight:400;color:var(--text-faint)" id="fundListCount" data-page-node-id="aw5zrWjDG4mVVIXDB5BhzS">共 1 只</span>
       </div>
-      <span style="font-size:12.5px;color:var(--text-faint)" id="fundSortHint" data-page-node-id="qSnC5AdLPbCxEhKn6gHsus">拖拽 ⋮ 调整顺序 · 点击表头按数值排序</span>
+      <div class="card-tools">
+        <span style="font-size:12.5px;color:var(--text-faint)" id="fundSortHint" data-page-node-id="qSnC5AdLPbCxEhKn6gHsus">拖拽 ⋮ 调整顺序 · 点击表头按数值排序</span>
+        <button class="btn btn-sm btn-ghost hidden" id="btnFundCatToggleAll" title="一键收起 / 展开所有类别分组" data-page-node-id="x7KdQm3VbZtNwRcJpLfYgH">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="y4WnTb6KdLmQcRvPzXgJfS"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          <span id="fundCatToggleAllLabel" data-page-node-id="z2JmPc8FxQrLdVbNtYhKgW">全部收起</span>
+        </button>
+        <button class="btn btn-sm btn-ghost" id="btnFundCatNew" title="新建自定义类别，然后把基金拖进对应类别分组" data-page-node-id="t9QVrB1mZxkNwC7pHdEsLu">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" data-page-node-id="n2XbFq7KvRyLmAdTgWzJcH"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          新建类别
+        </button>
+        <button class="btn btn-sm btn-ghost" id="btnFundBatchMode" title="多选基金，批量归入类别 / 移动到其它类别 / 移出类别" data-page-node-id="y8LpQw3ZmVsHdNbUfXkRtC">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="g5RtNz8WqYbKpXvLmCeSjD"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          <span id="fundBatchModeLabel" data-page-node-id="v3HnJm6TdLqWsYbRxPfAzE">批量管理</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 我的基金：批量管理面板（会话级，不持久化） -->
+    <div class="batch-bar hidden" id="fundBatchBar" data-page-node-id="e6MwTk2QcZpNbRsJfVgYhD">
+      <span class="batch-count" data-page-node-id="m9KsVd4RtXnLwQbJhZcPeF">已选 <b id="fundBatchCount" data-page-node-id="h2YcNv7PbXmKsLdWqRtZgJ">0</b> 只</span>
+      <button class="btn btn-sm btn-ghost" id="btnFundPickAll" data-page-node-id="p4JdWm8RtYbQcXvNzKsLeH">全选</button>
+      <button class="btn btn-sm btn-ghost" id="btnFundPickNone" data-page-node-id="q7NfVb2KdXmRwYcLpZtSgJ">清除</button>
+      <span class="batch-spacer" data-page-node-id="r5WhTs9LmCbQvPdJkXfNzY"></span>
+      <select class="field-input batch-select" id="fundBatchCat" title="选择目标类别（未分类 = 移出类别）" data-page-node-id="s3GkVc6JdMnRtQwPbYzLxH"></select>
+      <button class="btn btn-sm btn-primary" id="btnFundBatchApply" title="把选中的基金归入所选类别" data-page-node-id="u8BpLm4QvXdNwRcTzKfYgJ">归入类别</button>
+      <button class="btn btn-sm btn-ghost" id="btnFundBatchOut" title="把选中的基金移出类别，回到「未分类」" data-page-node-id="v6CnRd1MtZbKwYqPxLgSjF">移出类别</button>
+      <button class="btn btn-sm btn-ghost" id="btnFundBatchExit" data-page-node-id="w2FyTk5NbVdRmQcXpLzSgH">退出批量</button>
     </div>
     <div class="table-wrap" data-page-node-id="x8F6ERl0lOI7WlgLkpIdhe">
       <table class="rec funds" id="fundTable" data-page-node-id="SH6852nBGBGjrd1HLMNAiL">
@@ -854,11 +917,12 @@ th.num { text-align: right; }
 <!-- 详情浮层 -->
 <div class="popup" id="popup" data-page-node-id="YtFCSKoetcSCVji57QHSvo"></div>
 
-<!-- 确认模态框 -->
+<!-- 确认 / 文本输入模态框（showConfirm 与 showPrompt 复用同一套 DOM） -->
 <div class="modal-layer" id="modalLayer" data-page-node-id="k58itiCENfCTfFI686uv8I">
   <div class="modal" data-page-node-id="VQqNdu0MuIokC58npeyEnG">
     <div class="modal-title" id="modalTitle" data-page-node-id="ONbE86cIHZRIVTIigxlg2k">确认操作</div>
     <div class="modal-text" id="modalText" data-page-node-id="WvcL7HdEgzy5cf1dKiDZYO">—</div>
+    <input type="text" class="field-input hidden" id="modalInput" autocomplete="off" style="width:100%;font-size:16px;margin-top:2px" data-page-node-id="zPqXc7RmTbVdNwKsYgLfJh">
     <div class="modal-actions" data-page-node-id="SGV7WUDuqLbM6AEzrzFBQT">
       <button class="btn btn-ghost" id="modalCancel" data-page-node-id="jn7q24wVHYG7TyQ2fGrG9c">取消</button>
       <button class="btn btn-primary" id="modalConfirm" data-page-node-id="0XKsQsCI16z6EWJwfvq3uo">确定</button>
@@ -889,7 +953,10 @@ var CFG = {
   // 记录（不可再生）写 localStorage 兜底；净值缓存只落服务端文件，避免几 MB 挤爆浏览器配额
   LS_KEY: 'wb_fund_workbench_records_v2',
   LS_KEY_LEGACY: 'wb_fund_workbench_v1',
-  API_TIMEOUT: 20000
+  API_TIMEOUT: 20000,
+  // 自定义类别上限（名称长度上限），防止异常数据把记录文件与表格撑爆
+  CAT_MAX: 30,
+  CAT_NAME_MAX: 12
 };
 
 var MS_DAY = 24 * 3600 * 1000;
@@ -1000,6 +1067,132 @@ function normalizeDismissedTodos(obj) {
   return out;
 }
 
+/**
+ * 自定义类别归一：只保留 { id, name } 两个字段
+ * id 去重（重复的丢弃）、name 去首尾空白且不得为空并截断到 CAT_NAME_MAX、总量不超过 CAT_MAX
+ */
+function normalizeCategories(arr) {
+  var out = [];
+  if (Object.prototype.toString.call(arr) !== '[object Array]') return out;
+  // 无原型表：id 可能来自导入的备份文件，避免 __proto__ / toString 之类的键污染去重表
+  var seen = Object.create(null);
+  for (var i = 0; i < arr.length && out.length < CFG.CAT_MAX; i++) {
+    var it = arr[i];
+    if (!it || typeof it !== 'object') continue;
+    var id = String(it.id == null ? '' : it.id).trim().slice(0, 40);
+    var name = String(it.name == null ? '' : it.name).trim().slice(0, CFG.CAT_NAME_MAX);
+    if (!id || !name || seen[id]) continue;
+    seen[id] = true;
+    out.push({ id: id, name: name });
+  }
+  return out;
+}
+
+/**
+ * 基金 → 类别映射归一：只保留「目标类别仍然存在」的项。
+ * 删除类别后遗留的脏映射会被丢掉，该基金自动回落「未分类」，不留悬空分组。
+ */
+function normalizeFundCat(obj, validIds) {
+  var out = {};
+  if (!obj || typeof obj !== 'object' || Object.prototype.toString.call(obj) === '[object Array]') return out;
+  var keys = Object.keys(obj);
+  for (var i = 0; i < keys.length; i++) {
+    var code = String(keys[i] == null ? '' : keys[i]).slice(0, 20);
+    var v = obj[keys[i]];
+    if (!code || v === null || v === undefined) continue;
+    // 原型链上的名字不能当普通键存：赋值会改原型而不是加字段，映射会静默丢失
+    if (code === '__proto__' || code === 'constructor' || code === 'prototype') continue;
+    var catId = String(v).slice(0, 40);
+    if (!catId) continue;
+    if (validIds && !validIds[catId]) continue;
+    out[code] = catId;
+  }
+  return out;
+}
+
+/**
+ * 分组收起状态归一：{ 类别 id: true } = 该分组已收起，缺省 / 非 true = 展开。
+ * 只保留「分组仍然存在」的键（未分类组的键是空串 ''，单独放行）；
+ * 值为 false / 字符串 / null 的一律丢弃，避免脏数据把分组误收起。
+ */
+function normalizeCatCollapsed(obj, validIds) {
+  var out = {};
+  if (!obj || typeof obj !== 'object' || Object.prototype.toString.call(obj) === '[object Array]') return out;
+  var keys = Object.keys(obj);
+  for (var i = 0; i < keys.length; i++) {
+    var id = String(keys[i] == null ? '' : keys[i]).slice(0, 40);
+    // 原型链上的名字不能当普通键存：赋值会改原型而不是加字段，状态会静默丢失
+    if (id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+    if (id !== '' && (!validIds || !validIds[id])) continue;
+    if (obj[keys[i]] !== true) continue;
+    out[id] = true;
+  }
+  return out;
+}
+
+/** 类别 id 生成（保证不与既有 id 冲突） */
+function newCatId(existing) {
+  var ids = existing || {};
+  var id = 'c' + uid();
+  while (ids[id]) id = 'c' + uid();
+  return id;
+}
+
+/** 类别 id 集合（供 normalizeFundCat 校验映射有效性；无原型表防止危险键误判为命中） */
+function categoryIdSet(list) {
+  var out = Object.create(null);
+  var arr = list || [];
+  for (var i = 0; i < arr.length; i++) out[arr[i].id] = true;
+  return out;
+}
+
+/** 某基金所属类别 id；无映射或类别已被删除时返回空串（= 未分类） */
+function categoryOf(code) {
+  var id = state.fundCat ? state.fundCat[code] : '';
+  if (!id) return '';
+  var cats = state.categories || [];
+  for (var i = 0; i < cats.length; i++) {
+    if (cats[i].id === id) return id;
+  }
+  return '';
+}
+
+/** 类别名称（空 id / 找不到时返回「未分类」） */
+function categoryName(catId) {
+  var cats = state.categories || [];
+  for (var i = 0; i < cats.length; i++) {
+    if (cats[i].id === catId) return cats[i].name;
+  }
+  return '未分类';
+}
+
+/**
+ * 分组视图：按「类别定义顺序」分组，未分类恒排最后。
+ * 组内顺序 = 传入顺序（即 fundDisplayList() 的置顶 / 数值排序结果）的相对顺序，
+ * 因此「拖拽归类」只需同时改类别映射与全局手动顺序两处数据。
+ */
+function fundCategoryGroups(list) {
+  var cats = state.categories || [];
+  var groups = [];
+  // 无原型表：类别 id 可能来自导入的备份文件，避免 __proto__ 之类的键把分桶表改成原型
+  var buckets = Object.create(null);
+  var i;
+  for (i = 0; i < cats.length; i++) {
+    buckets[cats[i].id] = [];
+    groups.push({ id: cats[i].id, name: cats[i].name, codes: buckets[cats[i].id] });
+  }
+  var none = [];
+  buckets[''] = none;
+  groups.push({ id: '', name: '未分类', codes: none });
+
+  var arr = list || [];
+  for (i = 0; i < arr.length; i++) {
+    var g = buckets[categoryOf(arr[i])];
+    (g || none).push(arr[i]);
+  }
+  return groups;
+}
+
 /* ================================================================
    二、全局状态（唯一数据源，渲染层只读）
    ================================================================ */
@@ -1019,6 +1212,16 @@ var state = {
   fundOrder: [],
   fundPinned: {},
   fundSort: { key: '', dir: 'desc' },
+  // 自定义类别（持久化）：[{ id, name }]，数组顺序即分组展示顺序
+  // fundCat（持久化）：{ 基金代码: 类别 id }，一只基金最多属于一个类别；
+  // 没有映射或映射到的类别已被删除 = 「未分类」（不落库，由 fundCategoryGroups 兜底给出）
+  // catCollapsed（持久化）：{ 类别 id: true } = 该分组已收起；缺省 / false = 展开。
+  // 未分类组的键是空串 ''
+  categories: [],
+  fundCat: {},
+  catCollapsed: {},
+  // 基金列表批量管理（会话级，不持久化）：多选基金批量归类 / 移动 / 移出；target = 下拉里选中的目标类别
+  fundBatch: { active: false, selected: {}, target: '' },
   // 今日待办的消除记录（持久化）：{ 待办标识: 情境指纹 }
   // 仅当「标识 + 指纹」同时匹配时该条被隐藏；数据变化（如净值更新）会改写指纹，
   // 旧的消除记录自动失效，条件再次成立时照常提示。
@@ -1052,6 +1255,9 @@ var Store = (function () {
       fundOrder: state.fundOrder,
       fundPinned: state.fundPinned,
       fundSort: state.fundSort,
+      categories: state.categories,
+      fundCat: state.fundCat,
+      catCollapsed: state.catCollapsed,
       dismissedTodos: state.dismissedTodos,
       savedAt: Date.now()
     };
@@ -1076,6 +1282,11 @@ var Store = (function () {
       var sk = data.fundSort.key;
       state.fundSort = { key: (sk === 'vsBuy' || sk === 'vsSell' || sk === 'mdd') ? sk : '', dir: data.fundSort.dir === 'asc' ? 'asc' : 'desc' };
     }
+    // 自定义类别：旧版备份无该字段 → 视为空（不继承上一份数据的分类），避免串数据
+    state.categories = normalizeCategories(data.categories);
+    var catIds = categoryIdSet(state.categories);
+    state.fundCat = normalizeFundCat(data.fundCat, catIds);
+    state.catCollapsed = normalizeCatCollapsed(data.catCollapsed, catIds);
     // 消除记录随数据一起换；旧版备份无该字段 → 视为空（不继承上一份数据的忽略状态）
     state.dismissedTodos = (data.dismissedTodos && typeof data.dismissedTodos === 'object' &&
                             !Array.isArray(data.dismissedTodos))
@@ -2415,14 +2626,29 @@ function renderFundTable() {
   var cnt = $('fundListCount'), hint = $('fundSortHint');
   if (!body) return;
 
+  var batching = !!state.fundBatch.active;
+  // 没有任何自定义类别时保持「平铺表格 + 行拖拽排序」（老行为零回归）；
+  // 一旦建了类别，就切成「分组区块」——拖基金行到某个区块即归入该类别
+  var grouping = state.categories.length > 0;
+  buildFundBatchBar(batching);
+  buildFundCatBar(grouping);
+
   var list = fundDisplayList();
+  if (batching) pruneFundBatchSelection(list);
+
   if (cnt) cnt.textContent = list.length ? '共 ' + list.length + ' 只' : '';
   if (hint) {
     var sortNames = { vsBuy: '相较于前次买入', vsSell: '相较于前次卖出', mdd: '最大回撤' };
-    hint.textContent = state.fundSort.key
-      ? '按' + (sortNames[state.fundSort.key] || '数值') +
-        (state.fundSort.dir === 'desc' ? '从大到小' : '从小到大') + '，再点表头切换 / 恢复拖拽'
-      : '拖拽 ⋮ 调整顺序 · 点击表头按数值排序';
+    if (batching) {
+      hint.textContent = '勾选基金后批量归入类别 / 移出类别';
+    } else if (state.fundSort.key) {
+      hint.textContent = '按' + (sortNames[state.fundSort.key] || '数值') +
+        (state.fundSort.dir === 'desc' ? '从大到小' : '从小到大') + '，再点表头切换 / 恢复拖拽';
+    } else if (grouping) {
+      hint.textContent = '拖拽 ⋮ 到类别分组即可归类 · 点标题行可展开 / 收起';
+    } else {
+      hint.textContent = '拖拽 ⋮ 调整顺序 · 点击表头按数值排序';
+    }
   }
 
   if (!list.length) {
@@ -2434,102 +2660,24 @@ function renderFundTable() {
   if (table) table.style.display = '';
   if (empty) empty.classList.add('hidden');
 
-  var manual = !state.fundSort.key;
+  // 批量模式下「拖拽」列改为「勾选」列，拖拽排序禁用（勾选优先，避免两种拖拽语义打架）
+  var manual = !state.fundSort.key && !batching;
+  var groups = grouping ? fundCategoryGroups(list) : [{ id: '', name: '', codes: list }];
   var rows = [];
-  for (var i = 0; i < list.length; i++) {
-    var code = list[i];
-    var fund = state.funds[code];
-    var name = (fund && fund.name) || code;
-    var m = fundMetrics(code);
-    var isCur = code === state.currentCode;
-    var isPinned = !!state.fundPinned[code];
-    var rowCls = (isCur ? 'current ' : '') + (isPinned ? 'pinned' : '');
-
-    // 净值日期：该基金净值数据更新到的最后一个交易日；未加载净值时留空。
-    // 落后于「应当已有」的交易日（dueNavTs）时标橙色，提示可点「更新」重新拉取
-    var navDateHtml;
-    if (!m.navDate) {
-      navDateHtml = '<span style="color:var(--text-faint)">—</span>';
-    } else if (m.navStale) {
-      navDateHtml = '<span data-stale="1" style="color:var(--warn);font-weight:600;font-variant-numeric:tabular-nums" title="' +
-        escapeHtml('净值数据截至 ' + m.navDate + '，落后于最近应公布的交易日 ' + m.navDue +
-                   '；可点「更新」重新拉取' +
-                   (m.navLaggy ? '（QDII / 港股通类，基准已按天然滞后顺延一个交易日）' : '') +
-                   '（法定节假日可能误标）') + '">' +
-        escapeHtml(m.navDate) + '</span>';
-    } else {
-      navDateHtml = '<span data-stale="0" style="font-variant-numeric:tabular-nums" title="' +
-        escapeHtml('净值数据截至 ' + m.navDate + '（该基金最新净值日，右侧指标均以此为最新）') + '">' +
-        escapeHtml(m.navDate) + '</span>';
+  for (var gi = 0; gi < groups.length; gi++) {
+    var grp = groups[gi];
+    var collapsed = grouping && !!state.catCollapsed[grp.id];
+    if (grouping) rows.push(catHeadRow(grp, collapsed));
+    // 收起的分组只留标题行（数量仍在标题上），组内行与空组占位行都不渲染
+    if (collapsed) continue;
+    if (grouping && !grp.codes.length) {
+      rows.push('<tr class="cat-empty" data-cat="' + escapeHtml(grp.id) + '">' +
+        '<td colspan="9" data-label="">把任意基金行拖到这里，即可归入该类别</td></tr>');
+      continue;
     }
-
-    // 相较于前次买入 / 前次卖出：没有对应记录时留空
-    var vsBuyHtml = m.vsBuy == null
-      ? '<span style="color:var(--text-faint)">—</span>'
-      : '<span class="' + pctClass(m.vsBuy) + '" style="font-weight:600" title="基准：' +
-        escapeHtml(m.buyDate || '') + ' 买入">' + fmtPct(m.vsBuy) + '</span>';
-    var vsSellHtml = m.vsSell == null
-      ? '<span style="color:var(--text-faint)">—</span>'
-      : '<span class="' + pctClass(m.vsSell) + '" style="font-weight:600" title="基准：' +
-        escapeHtml(m.sellDate || '') + ' 卖出">' + fmtPct(m.vsSell) + '</span>';
-    var mddHtml = m.mdd == null
-      ? '<span style="color:var(--text-faint)">—</span>'
-      : '<span class="' + pctClass(m.mdd) + '" style="font-weight:600">' + fmtPct(m.mdd) + '</span>';
-
-    // 顾比信号：最近 GMMA_SIGNAL_WINDOW 个交易日内的金叉（红▲）/ 死叉（绿▼）；
-    // 两类可并列显示（· 分隔），同一类型出现 ≥2 次时补 ×N；无信号或历史不足留空
-    var gs = m.gmmaSignal, gmmaHtml = '<span style="color:var(--text-faint)">—</span>';
-    if (gs && gs.count > 0) {
-      var gBlock = function (num, ts, isGolden) {
-        var text = isGolden ? '金叉' : '死叉';
-        var arrow = isGolden ? '▲' : '▼';
-        var color = isGolden ? 'var(--up)' : 'var(--down)';
-        var tone = isGolden ? '上穿' : '下穿';
-        var dateStr = toDateStr(ts);
-        var tip = '最近 ' + GMMA_SIGNAL_WINDOW + ' 个交易日内' + text + ' ' + num + ' 次' +
-                  (dateStr ? '，最近一次 ' + dateStr : '') +
-                  '（短期组均值' + tone + '长期组均值）';
-        return '<span style="color:' + color + ';font-weight:600" title="' + escapeHtml(tip) + '">' +
-               text + (num > 1 ? ' ×' + num : '') + ' ' + arrow + '</span>';
-      };
-      var gParts = [];
-      if (gs.golden > 0) gParts.push(gBlock(gs.golden, gs.lastGolden, true));
-      if (gs.death > 0) gParts.push(gBlock(gs.death, gs.lastDeath, false));
-      gmmaHtml = gParts.join(' <span style="color:var(--text-faint)">·</span> ');
+    for (var i = 0; i < grp.codes.length; i++) {
+      rows.push(fundRowHtml(grp.codes[i], manual, batching, grp.id));
     }
-
-    rows.push(
-      '<tr data-code="' + escapeHtml(code) + '" class="' + rowCls + '"' + (manual ? ' draggable="true"' : '') + '>' +
-        '<td class="drag-col" data-label="">' +
-          (manual ? '<span class="drag-handle" title="拖拽排序">' +
-            '<svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor">' +
-            '<circle cx="3" cy="2" r="1.4"/><circle cx="9" cy="2" r="1.4"/>' +
-            '<circle cx="3" cy="7" r="1.4"/><circle cx="9" cy="7" r="1.4"/>' +
-            '<circle cx="3" cy="12" r="1.4"/><circle cx="9" cy="12" r="1.4"/></svg></span>' : '') +
-        '</td>' +
-        '<td data-label="基金"><span class="f-name" data-act="switch" title="切换到该基金">' + escapeHtml(name) + '</span>' +
-          '<span class="f-code">' + escapeHtml(code) + '</span></td>' +
-        '<td data-label="笔数" class="num">' + m.count + '</td>' +
-        '<td data-label="净值日期" class="num">' + navDateHtml + '</td>' +
-        '<td data-label="相较于前次买入" class="num">' + vsBuyHtml + '</td>' +
-        '<td data-label="相较于前次卖出" class="num">' + vsSellHtml + '</td>' +
-        '<td data-label="最大回撤" class="num">' + mddHtml + '</td>' +
-        '<td data-label="顾比信号" class="num">' + gmmaHtml + '</td>' +
-        '<td data-label="操作" class="num"><div class="rec-actions">' +
-          '<button class="btn btn-sm btn-ghost' + (isPinned ? ' pin-star' : '') + '" data-act="pin" title="' +
-            (isPinned ? '取消置顶' : '置顶') + '">' +
-            '<svg width="13" height="13" viewBox="0 0 24 24" fill="' + (isPinned ? 'currentColor' : 'none') +
-            '" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></svg>' +
-          '</button>' +
-          '<button class="btn btn-sm btn-ghost" data-act="source" title="在天天基金（数据源）查看该基金详情，新标签页打开">' +
-            '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-            '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
-            '详情</button>' +
-          '<button class="btn btn-sm btn-ghost" data-act="update" title="刷新净值（并升级为成立以来全部历史）">更新</button>' +
-          '<button class="btn btn-sm btn-ghost btn-danger" data-act="del" title="删除该基金及其全部记录">删</button>' +
-        '</div></td>' +
-      '</tr>'
-    );
   }
   body.innerHTML = rows.join('');
 
@@ -2538,6 +2686,406 @@ function renderFundTable() {
     var key = arrows[a].getAttribute('data-arrow');
     arrows[a].textContent = (state.fundSort.key === key) ? (state.fundSort.dir === 'desc' ? '▼' : '▲') : '';
   }
+}
+
+/**
+ * 分组标题行：展开箭头 + 类别名 + 数量 + 改名 / 删除。
+ * 整行既是「点击展开 / 收起」的开关，也是拖拽放置目标（拖到标题行 = 归入该类别并置顶）。
+ */
+function catHeadRow(grp, collapsed) {
+  var isNone = !grp.id;
+  var tools = isNone ? '' :
+    '<span class="cat-tools">' +
+      '<button class="btn btn-sm btn-ghost" data-act="cat-rename" title="重命名该类别">改名</button>' +
+      '<button class="btn btn-sm btn-ghost btn-danger" data-act="cat-del" title="删除该类别（其中基金回到「未分类」，基金本身与买卖记录都不会被删除）">删</button>' +
+    '</span>';
+  return '<tr class="cat-row' + (collapsed ? ' is-collapsed' : '') + '" data-cat="' + escapeHtml(grp.id) + '"' +
+    ' data-collapsed="' + (collapsed ? '1' : '0') + '" data-act="cat-toggle" title="' +
+    (collapsed ? '点击展开该类别' : '点击收起该类别') + '">' +
+    '<td colspan="9" data-label=""><div class="cat-title">' +
+      '<span class="cat-caret' + (collapsed ? ' is-collapsed' : '') + '">' +
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">' +
+        '<polyline points="6 9 12 15 18 9"/></svg></span>' +
+      '<span class="cat-dot' + (isNone ? ' is-none' : '') + '"></span>' +
+      escapeHtml(grp.name) +
+      '<span class="cat-n">' + grp.codes.length + ' 只</span>' +
+      tools +
+    '</div></td></tr>';
+}
+
+/**
+ * 单只基金的行 HTML。
+ * 批量模式下「拖拽」列换成勾选框（拖拽排序同时禁用，避免两种拖拽语义打架）。
+ */
+function fundRowHtml(code, manual, batching, catId) {
+  var fund = state.funds[code];
+  var name = (fund && fund.name) || code;
+  var m = fundMetrics(code);
+  var isCur = code === state.currentCode;
+  var isPinned = !!state.fundPinned[code];
+  var rowCls = (isCur ? 'current ' : '') + (isPinned ? 'pinned' : '');
+  var hasCats = state.categories.length > 0;
+
+  // 净值日期：该基金净值数据更新到的最后一个交易日；未加载净值时留空。
+  // 落后于「应当已有」的交易日（dueNavTs）时标橙色，提示可点「更新」重新拉取
+  var navDateHtml;
+  if (!m.navDate) {
+    navDateHtml = '<span style="color:var(--text-faint)">—</span>';
+  } else if (m.navStale) {
+    navDateHtml = '<span data-stale="1" style="color:var(--warn);font-weight:600;font-variant-numeric:tabular-nums" title="' +
+      escapeHtml('净值数据截至 ' + m.navDate + '，落后于最近应公布的交易日 ' + m.navDue +
+                 '；可点「更新」重新拉取' +
+                 (m.navLaggy ? '（QDII / 港股通类，基准已按天然滞后顺延一个交易日）' : '') +
+                 '（法定节假日可能误标）') + '">' +
+      escapeHtml(m.navDate) + '</span>';
+  } else {
+    navDateHtml = '<span data-stale="0" style="font-variant-numeric:tabular-nums" title="' +
+      escapeHtml('净值数据截至 ' + m.navDate + '（该基金最新净值日，右侧指标均以此为最新）') + '">' +
+      escapeHtml(m.navDate) + '</span>';
+  }
+
+  // 相较于前次买入 / 前次卖出：没有对应记录时留空
+  var vsBuyHtml = m.vsBuy == null
+    ? '<span style="color:var(--text-faint)">—</span>'
+    : '<span class="' + pctClass(m.vsBuy) + '" style="font-weight:600" title="基准：' +
+      escapeHtml(m.buyDate || '') + ' 买入">' + fmtPct(m.vsBuy) + '</span>';
+  var vsSellHtml = m.vsSell == null
+    ? '<span style="color:var(--text-faint)">—</span>'
+    : '<span class="' + pctClass(m.vsSell) + '" style="font-weight:600" title="基准：' +
+      escapeHtml(m.sellDate || '') + ' 卖出">' + fmtPct(m.vsSell) + '</span>';
+  var mddHtml = m.mdd == null
+    ? '<span style="color:var(--text-faint)">—</span>'
+    : '<span class="' + pctClass(m.mdd) + '" style="font-weight:600">' + fmtPct(m.mdd) + '</span>';
+
+  // 顾比信号：最近 GMMA_SIGNAL_WINDOW 个交易日内的金叉（红▲）/ 死叉（绿▼）；
+  // 两类可并列显示（· 分隔），同一类型出现 ≥2 次时补 ×N；无信号或历史不足留空
+  var gs = m.gmmaSignal, gmmaHtml = '<span style="color:var(--text-faint)">—</span>';
+  if (gs && gs.count > 0) {
+    var gBlock = function (num, ts, isGolden) {
+      var text = isGolden ? '金叉' : '死叉';
+      var arrow = isGolden ? '▲' : '▼';
+      var color = isGolden ? 'var(--up)' : 'var(--down)';
+      var tone = isGolden ? '上穿' : '下穿';
+      var dateStr = toDateStr(ts);
+      var tip = '最近 ' + GMMA_SIGNAL_WINDOW + ' 个交易日内' + text + ' ' + num + ' 次' +
+                (dateStr ? '，最近一次 ' + dateStr : '') +
+                '（短期组均值' + tone + '长期组均值）';
+      return '<span style="color:' + color + ';font-weight:600" title="' + escapeHtml(tip) + '">' +
+             text + (num > 1 ? ' ×' + num : '') + ' ' + arrow + '</span>';
+    };
+    var gParts = [];
+    if (gs.golden > 0) gParts.push(gBlock(gs.golden, gs.lastGolden, true));
+    if (gs.death > 0) gParts.push(gBlock(gs.death, gs.lastDeath, false));
+    gmmaHtml = gParts.join(' <span style="color:var(--text-faint)">·</span> ');
+  }
+
+  var firstCell;
+  if (batching) {
+    firstCell = '<td class="pick-col" data-label=""><label class="pick-box" title="勾选后可批量归入类别">' +
+      '<input type="checkbox" data-fpick="' + escapeHtml(code) + '"' +
+      (state.fundBatch.selected[code] ? ' checked' : '') + '></label></td>';
+  } else {
+    firstCell = '<td class="drag-col" data-label="">' +
+      (manual ? '<span class="drag-handle" title="' +
+        (hasCats ? '拖拽调整顺序 · 拖到其它类别分组即可归类' : '拖拽排序') + '">' +
+        '<svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor">' +
+        '<circle cx="3" cy="2" r="1.4"/><circle cx="9" cy="2" r="1.4"/>' +
+        '<circle cx="3" cy="7" r="1.4"/><circle cx="9" cy="7" r="1.4"/>' +
+        '<circle cx="3" cy="12" r="1.4"/><circle cx="9" cy="12" r="1.4"/></svg></span>' : '') +
+      '</td>';
+  }
+  return '<tr data-code="' + escapeHtml(code) + '" data-cat="' + escapeHtml(catId || '') + '" class="' + rowCls + '"' +
+    (manual ? ' draggable="true"' : '') + '>' +
+      firstCell +
+      '<td data-label="基金"><span class="f-name" data-act="switch" title="切换到该基金">' + escapeHtml(name) + '</span>' +
+        '<span class="f-code">' + escapeHtml(code) + '</span></td>' +
+      '<td data-label="笔数" class="num">' + m.count + '</td>' +
+      '<td data-label="净值日期" class="num">' + navDateHtml + '</td>' +
+      '<td data-label="相较于前次买入" class="num">' + vsBuyHtml + '</td>' +
+      '<td data-label="相较于前次卖出" class="num">' + vsSellHtml + '</td>' +
+      '<td data-label="最大回撤" class="num">' + mddHtml + '</td>' +
+      '<td data-label="顾比信号" class="num">' + gmmaHtml + '</td>' +
+      '<td data-label="操作" class="num"><div class="rec-actions">' +
+        '<button class="btn btn-sm btn-ghost' + (isPinned ? ' pin-star' : '') + '" data-act="pin" title="' +
+          (isPinned ? '取消置顶' : '置顶') + '">' +
+          '<svg width="13" height="13" viewBox="0 0 24 24" fill="' + (isPinned ? 'currentColor' : 'none') +
+          '" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></svg>' +
+        '</button>' +
+        '<button class="btn btn-sm btn-ghost" data-act="source" title="在天天基金（数据源）查看该基金详情，新标签页打开">' +
+          '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
+          '详情</button>' +
+        '<button class="btn btn-sm btn-ghost" data-act="update" title="刷新净值（并升级为成立以来全部历史）">更新</button>' +
+        '<button class="btn btn-sm btn-ghost btn-danger" data-act="del" title="删除该基金及其全部记录">删</button>' +
+      '</div></td>' +
+    '</tr>';
+}
+
+/* ---------- 5.3b2 我的基金：类别工具条 + 批量归类（会话级 UI 状态） ---------- */
+
+/** 类别下拉的选项签名，签名不变就不重建 <select>（否则每次刷新都会重置用户选中的目标类别） */
+var fundBatchCatSig = null;
+
+/** 批量模式下已勾选的基金代码（按 dict 顺序） */
+function fundBatchSelectedCodes() {
+  var out = [];
+  var sel = state.fundBatch.selected || {};
+  var keys = Object.keys(sel);
+  for (var i = 0; i < keys.length; i++) {
+    if (sel[keys[i]]) out.push(keys[i]);
+  }
+  return out;
+}
+
+/** 丢掉已不存在的基金（被删除 / 导出导入后消失），避免"已选 3 只"里混着幽灵项 */
+function pruneFundBatchSelection(list) {
+  var has = Object.create(null);
+  var i;
+  for (i = 0; i < list.length; i++) has[list[i]] = true;
+  var keys = Object.keys(state.fundBatch.selected || {});
+  for (i = 0; i < keys.length; i++) {
+    if (!has[keys[i]]) delete state.fundBatch.selected[keys[i]];
+  }
+}
+
+/** 渲染批量工具条：显隐、类别下拉、已选计数与按钮可用态（由 renderFundTable 调用，故不以 render 开头） */
+function buildFundBatchBar(batching) {
+  var bar = $('fundBatchBar'), sel = $('fundBatchCat'), label = $('fundBatchModeLabel');
+  if (bar) bar.classList.toggle('hidden', !batching);
+  if (label) label.textContent = batching ? '退出批量' : '批量管理';
+
+  if (sel) {
+    var sig = [];
+    for (var i = 0; i < state.categories.length; i++) sig.push(state.categories[i].id + '\u0001' + state.categories[i].name);
+    sig = sig.join('\u0002');
+    if (sig !== fundBatchCatSig) {
+      var html = '';
+      for (var j = 0; j < state.categories.length; j++) {
+        html += '<option value="' + escapeHtml(state.categories[j].id) + '">' +
+                escapeHtml(state.categories[j].name) + '</option>';
+      }
+      html += '<option value="">未分类（移出类别）</option>';
+      sel.innerHTML = html;
+      fundBatchCatSig = sig;
+    }
+    var want = state.fundBatch.target || '';
+    var hit = false;
+    for (var k = 0; k < sel.options.length; k++) {
+      if (sel.options[k].value === want) hit = true;
+    }
+    sel.value = hit ? want : '';
+  }
+
+  var n = fundBatchSelectedCodes().length;
+  var cnt = $('fundBatchCount');
+  if (cnt) cnt.textContent = String(n);
+  var off = n === 0;
+  var apply = $('btnFundBatchApply'), out = $('btnFundBatchOut');
+  if (apply) apply.disabled = off;
+  if (out) out.disabled = off;
+}
+
+/* ---------- 5.3b3 自定义类别（新建 / 改名 / 删除 / 归类 / 展开收起） ---------- */
+
+/** 是否所有分组都已收起（「全部展开 / 全部收起」的文案与语义都以此为准） */
+function allFundCatsCollapsed() {
+  var ids = [''];
+  for (var i = 0; i < state.categories.length; i++) ids.push(state.categories[i].id);
+  for (var j = 0; j < ids.length; j++) {
+    if (!state.catCollapsed[ids[j]]) return false;
+  }
+  return true;
+}
+
+/** 渲染「全部展开 / 全部收起」按钮：没有类别时隐藏按钮（渲染层辅助构造函数，不以 render 开头） */
+function buildFundCatBar(grouping) {
+  var btn = $('btnFundCatToggleAll'), label = $('fundCatToggleAllLabel');
+  if (btn) btn.classList.toggle('hidden', !grouping);
+  if (!grouping || !label) return;
+  label.textContent = allFundCatsCollapsed() ? '全部展开' : '全部收起';
+}
+
+/** 单个分组展开 / 收起；状态落库，刷新页面后保持 */
+function toggleFundCat(catId) {
+  var id = (catId == null ? '' : String(catId)).slice(0, 40);
+  if (id && !categoryIdSet(state.categories)[id]) return;
+  if (state.catCollapsed[id]) delete state.catCollapsed[id];
+  else state.catCollapsed[id] = true;
+  Store.save().then(function () { refreshAll(); });
+}
+
+/** 全部收起 / 全部展开（含「未分类」组） */
+function toggleAllFundCats() {
+  if (allFundCatsCollapsed()) {
+    state.catCollapsed = {};
+  } else {
+    var next = {};
+    next[''] = true;
+    for (var i = 0; i < state.categories.length; i++) next[state.categories[i].id] = true;
+    state.catCollapsed = next;
+  }
+  Store.save().then(function () { refreshAll(); });
+}
+
+/** 新建自定义类别；名称非法或重名时返回 false（调用方保留弹窗） */
+function createFundCategory(name) {
+  var n = String(name == null ? '' : name).trim().slice(0, CFG.CAT_NAME_MAX);
+  if (!n) { toast('类别名称不能为空', 'err'); return false; }
+  if (state.categories.length >= CFG.CAT_MAX) {
+    toast('类别最多 ' + CFG.CAT_MAX + ' 个', 'err');
+    return false;
+  }
+  for (var i = 0; i < state.categories.length; i++) {
+    if (state.categories[i].name === n) { toast('已存在同名类别「' + n + '」', 'err'); return false; }
+  }
+  state.categories.push({ id: newCatId(categoryIdSet(state.categories)), name: n });
+  Store.save().then(function () {
+    refreshAll();
+    toast('已新建类别「' + n + '」，把基金行拖进去即可归类', 'ok');
+  });
+  return true;
+}
+
+/** 重命名类别（名称同样走查重与长度限制） */
+function renameFundCategory(id) {
+  var cur = null;
+  for (var i = 0; i < state.categories.length; i++) {
+    if (state.categories[i].id === id) cur = state.categories[i];
+  }
+  if (!cur) return;
+  showPrompt('重命名类别', '类别名称（最多 ' + CFG.CAT_NAME_MAX + ' 个字）', cur.name, '保存', function (v) {
+    var n = String(v == null ? '' : v).trim().slice(0, CFG.CAT_NAME_MAX);
+    if (!n) { toast('类别名称不能为空', 'err'); return false; }
+    for (var j = 0; j < state.categories.length; j++) {
+      if (state.categories[j].id !== id && state.categories[j].name === n) {
+        toast('已存在同名类别「' + n + '」', 'err');
+        return false;
+      }
+    }
+    if (n === cur.name) return true;
+    cur.name = n;
+    Store.save().then(function () { refreshAll(); toast('已改名为「' + n + '」', 'ok'); });
+    return true;
+  });
+}
+
+/** 删除类别：只解绑，不删基金 —— 其中基金回落「未分类」，买卖记录不受影响 */
+function deleteFundCategory(id) {
+  var name = categoryName(id);
+  var n = 0;
+  var codes = Object.keys(state.fundCat || {});
+  for (var i = 0; i < codes.length; i++) {
+    if (state.fundCat[codes[i]] === id) n++;
+  }
+  showConfirm(
+    '删除类别',
+    '将删除类别 <b>' + escapeHtml(name) + '</b>。' +
+    (n ? '其中 ' + n + ' 只基金回到「未分类」；' : '该类别下暂无基金；') +
+    '基金本身与其买卖记录都不会被删除。确定继续？',
+    '确认删除',
+    function () {
+      state.categories = state.categories.filter(function (c) { return c.id !== id; });
+      var ids = categoryIdSet(state.categories);
+      state.fundCat = normalizeFundCat(state.fundCat, ids);
+      // 类别删空 = 回到平铺视图，收起状态已无意义：一并清空，
+      // 否则「未分类」的收起标记会残留，下次新建类别时该组会莫名处于收起态
+      state.catCollapsed = state.categories.length ? normalizeCatCollapsed(state.catCollapsed, ids) : {};
+      if (state.fundBatch.target === id) state.fundBatch.target = '';
+      Store.save().then(function () { refreshAll(); toast('已删除类别「' + name + '」', 'ok'); });
+    }
+  );
+}
+
+/**
+ * 归入类别（批量 / 单个共用）：catId 为空串或已失效 => 移出类别（回落未分类）。
+ * 返回真正发生变化的基金数。
+ */
+function setFundCategory(codes, catId) {
+  var arr = codes || [];
+  var ids = categoryIdSet(state.categories);
+  var valid = catId && ids[catId] ? catId : '';
+  var changed = 0;
+  for (var i = 0; i < arr.length; i++) {
+    var code = arr[i];
+    if (!code) continue;
+    if (valid) {
+      if (state.fundCat[code] !== valid) { state.fundCat[code] = valid; changed++; }
+    } else if (state.fundCat[code]) {
+      delete state.fundCat[code];
+      changed++;
+    }
+  }
+  return changed;
+}
+
+/** 归入类别并落盘 + 提示（单类别模型下「归类」「移动到类别」是同一动作，UI 上合并为一个入口） */
+function applyFundCategory(codes, catId) {
+  var label = catId ? categoryName(catId) : '未分类';
+  var n = setFundCategory(codes, catId);
+  if (n > 0) {
+    // 自动展开目标分组：收起的组若不展开，用户看不到归类结果
+    var ids = categoryIdSet(state.categories);
+    delete state.catCollapsed[(catId && ids[catId]) ? catId : ''];
+  }
+  Store.save().then(function () {
+    refreshAll();
+    toast(n ? '已将 ' + n + ' 只基金归入「' + label + '」' : '所选基金已在「' + label + '」，无需改动',
+          n ? 'ok' : '');
+  });
+}
+
+/** 进入 / 退出我的基金批量模式（会话级，不持久化） */
+function toggleFundBatch(on) {
+  state.fundBatch.active = !!on;
+  state.fundBatch.selected = {};
+  if (!on) state.fundBatch.target = '';
+  refreshAll();
+}
+
+/** 全选 / 清除（范围为「当前显示顺序」里的全部基金） */
+function selectAllFundBatch(on) {
+  var list = fundDisplayList();
+  state.fundBatch.selected = {};
+  if (on) {
+    for (var i = 0; i < list.length; i++) state.fundBatch.selected[list[i]] = true;
+  }
+  refreshAll();
+}
+
+/** 判断事件目标是类别行（标题行 / 空组占位行）并返回该行，用于拖拽归类 */
+function catRowWithId(node) {
+  while (node && node !== document) {
+    if (node.tagName === 'TR' &&
+        (node.classList.contains('cat-row') || node.classList.contains('cat-empty'))) return node;
+    node = node.parentNode;
+  }
+  return null;
+}
+
+/** 把 dragCode 归入 targetCode 所在类别，并插到 targetCode 之前 / 之后（一次拖拽同时表达类别与顺序） */
+function moveFundToCategory(dragCode, targetCode, before) {
+  moveFund(dragCode, targetCode, before);
+  var cat = categoryOf(targetCode);
+  if (cat) state.fundCat[dragCode] = cat;
+  else delete state.fundCat[dragCode];
+}
+
+/** 拖到类别标题行 / 空组占位行：归入该类别并置于该组首位 */
+function moveFundIntoCategoryHead(dragCode, catId) {
+  var ids = categoryIdSet(state.categories);
+  var valid = catId && ids[catId] ? catId : '';
+  var order = normalizedFundOrder();
+  var from = order.indexOf(dragCode);
+  if (from >= 0) order.splice(from, 1);
+  // 置于全局首位 ⇒ 在所属分组内即为首位（分组按全局顺序过滤，组内相对顺序不变）
+  order.unshift(dragCode);
+  state.fundOrder = order;
+  state.fundSort.key = '';
+  state.fundSort.dir = 'desc';
+  if (valid) state.fundCat[dragCode] = valid;
+  else delete state.fundCat[dragCode];
+  // 拖进收起的组时自动展开，让落点结果看得见
+  delete state.catCollapsed[valid];
 }
 
 /** 拖拽换位：将 dragCode 放到 targetCode 之前/之后，并恢复手动排序模式 */
@@ -2596,6 +3144,7 @@ function deleteFund(code) {
       delete state.funds[code];
       state.records = state.records.filter(function (r) { return r.code !== code; });
       delete state.fundPinned[code];
+      delete state.fundCat[code];
       state.fundOrder = normalizedFundOrder();
       if (state.currentCode === code) {
         state.currentCode = state.records.length ? state.records[0].code : (Object.keys(state.funds)[0] || '');
@@ -3566,21 +4115,50 @@ function toast(msg, type) {
   while (layer.children.length > 3) layer.removeChild(layer.firstChild);
 }
 
-/* ---------- 确认弹窗 ---------- */
+/* ---------- 确认弹窗 / 文本输入弹窗（共用同一套 DOM） ---------- */
 var confirmCallback = null;
+var promptCallback = null;
 function showConfirm(title, text, okLabel, cb) {
   var layer = $('modalLayer');
   if (!layer) return;
   $('modalTitle').textContent = title;
   $('modalText').innerHTML = text;
   $('modalConfirm').textContent = okLabel || '确定';
+  var inp = $('modalInput');
+  if (inp) { inp.classList.add('hidden'); inp.value = ''; }
+  promptCallback = null;
   confirmCallback = cb;
   layer.classList.add('show');
 }
+
+/**
+ * 文本输入弹窗（复用确认弹窗的 DOM）：
+ * cb 只在点「确定」时收到输入值；回调返回 false 表示校验未通过、弹窗保持打开
+ */
+function showPrompt(title, label, defVal, okLabel, cb) {
+  var layer = $('modalLayer');
+  if (!layer) return;
+  $('modalTitle').textContent = title;
+  $('modalText').innerHTML = '<span style="font-size:13px;color:var(--text-dim)">' + escapeHtml(label) + '</span>';
+  $('modalConfirm').textContent = okLabel || '确定';
+  var inp = $('modalInput');
+  if (inp) {
+    inp.classList.remove('hidden');
+    inp.value = defVal || '';
+    setTimeout(function () { try { inp.focus(); inp.select(); } catch (e) {} }, 30);
+  }
+  confirmCallback = null;
+  promptCallback = cb;
+  layer.classList.add('show');
+}
+
 function closeConfirm() {
   var layer = $('modalLayer');
   if (layer) layer.classList.remove('show');
+  var inp = $('modalInput');
+  if (inp) { inp.classList.add('hidden'); inp.value = ''; }
   confirmCallback = null;
+  promptCallback = null;
 }
 
 /* ---------- 同步状态 ---------- */
@@ -4143,7 +4721,7 @@ function bindEvents() {
   }
   function clearDragStyle() {
     var trs = document.querySelectorAll('#fundBody tr');
-    for (var i = 0; i < trs.length; i++) trs[i].classList.remove('dragging', 'drop-target');
+    for (var i = 0; i < trs.length; i++) trs[i].classList.remove('dragging', 'drop-target', 'is-drop');
   }
 
   var fundBody = $('fundBody');
@@ -4155,6 +4733,22 @@ function bindEvents() {
       var act = t.getAttribute('data-act');
       var tr = trWithCode(t);
       var code = tr ? tr.getAttribute('data-code') : null;
+
+      // 类别行（标题行 / 空组占位行）没有基金代码，先处理展开收起、改名与删除
+      if (act === 'cat-toggle') {
+        var tglTr = catRowWithId(t);
+        if (!tglTr) return;
+        toggleFundCat(tglTr.getAttribute('data-cat') || '');
+        return;
+      }
+      if (act === 'cat-rename' || act === 'cat-del') {
+        var catTr = catRowWithId(t);
+        var catId = catTr ? (catTr.getAttribute('data-cat') || '') : '';
+        if (!catId) return;
+        if (act === 'cat-rename') renameFundCategory(catId);
+        else deleteFundCategory(catId);
+        return;
+      }
       if (!code) return;
 
       if (act === 'switch') {
@@ -4176,7 +4770,17 @@ function bindEvents() {
       }
     });
 
-    // 拖拽排序（仅手动排序模式；行已带 draggable）
+    // 批量模式：勾选 / 取消勾选基金（只更新工具条，不整表重绘，避免丢焦点）
+    fundBody.addEventListener('change', function (e) {
+      var t = e.target;
+      if (!t || t.type !== 'checkbox' || !t.getAttribute('data-fpick')) return;
+      var pickCode = t.getAttribute('data-fpick');
+      if (t.checked) state.fundBatch.selected[pickCode] = true;
+      else delete state.fundBatch.selected[pickCode];
+      buildFundBatchBar(true);
+    });
+
+    // 拖拽排序 / 拖拽归类（仅手动排序模式；行已带 draggable）
     fundBody.addEventListener('dragstart', function (e) {
       var tr = trWithCode(e.target);
       if (!tr || tr.getAttribute('draggable') !== 'true') { e.preventDefault(); return; }
@@ -4191,22 +4795,34 @@ function bindEvents() {
       if (!dragFundCode) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      var catTr = catRowWithId(e.target);
       var tr = trWithCode(e.target);
       clearDragStyle();
-      if (tr && tr.getAttribute('data-code') !== dragFundCode) tr.classList.add('drop-target');
+      if (catTr) catTr.classList.add('is-drop');
+      else if (tr && tr.getAttribute('data-code') !== dragFundCode) tr.classList.add('drop-target');
     });
     fundBody.addEventListener('drop', function (e) {
       if (!dragFundCode) return;
       e.preventDefault();
-      var tr = trWithCode(e.target);
-      if (tr && tr.getAttribute('data-code') !== dragFundCode) {
-        var targetCode = tr.getAttribute('data-code');
-        var rect = tr.getBoundingClientRect();
-        moveFund(dragFundCode, targetCode, rect ? (e.clientY - rect.top) < rect.height / 2 : true);
-        Store.save().then(function () { refreshAll(); });
-      }
+      var dragCode = dragFundCode;
       dragFundCode = null;
       clearDragStyle();
+
+      // 拖到类别标题行 / 空组占位行 → 归入该类别并置于该组首位
+      var catTr = catRowWithId(e.target);
+      if (catTr) {
+        moveFundIntoCategoryHead(dragCode, catTr.getAttribute('data-cat') || '');
+        Store.save().then(function () { refreshAll(); });
+        return;
+      }
+      // 拖到另一行 → 归入该行所在类别，并落到该行的前 / 后
+      var tr = trWithCode(e.target);
+      if (tr && tr.getAttribute('data-code') !== dragCode) {
+        var targetCode = tr.getAttribute('data-code');
+        var rect = tr.getBoundingClientRect();
+        moveFundToCategory(dragCode, targetCode, rect ? (e.clientY - rect.top) < rect.height / 2 : true);
+        Store.save().then(function () { refreshAll(); });
+      }
     });
     fundBody.addEventListener('dragend', function () {
       dragFundCode = null;
@@ -4224,6 +4840,59 @@ function bindEvents() {
       cycleFundSort(th.getAttribute('data-sort'));
     });
   }
+
+  /* ---- 我的基金：自定义类别与批量归类 ---- */
+  var btnFundCatNew = $('btnFundCatNew');
+  if (btnFundCatNew) {
+    btnFundCatNew.addEventListener('click', function () {
+      showPrompt('新建类别',
+        '类别名称（最多 ' + CFG.CAT_NAME_MAX + ' 个字，例如「宽基」「行业」「QDII」）',
+        '', '创建', function (v) { return createFundCategory(v); });
+    });
+  }
+
+  var btnFundCatToggleAll = $('btnFundCatToggleAll');
+  if (btnFundCatToggleAll) {
+    btnFundCatToggleAll.addEventListener('click', toggleAllFundCats);
+  }
+
+  var btnFundBatchMode = $('btnFundBatchMode');
+  if (btnFundBatchMode) {
+    btnFundBatchMode.addEventListener('click', function () { toggleFundBatch(!state.fundBatch.active); });
+  }
+
+  var fundBatchCat = $('fundBatchCat');
+  if (fundBatchCat) {
+    fundBatchCat.addEventListener('change', function () { state.fundBatch.target = this.value; });
+  }
+
+  var btnFundPickAll = $('btnFundPickAll');
+  if (btnFundPickAll) btnFundPickAll.addEventListener('click', function () { selectAllFundBatch(true); });
+
+  var btnFundPickNone = $('btnFundPickNone');
+  if (btnFundPickNone) btnFundPickNone.addEventListener('click', function () { selectAllFundBatch(false); });
+
+  var btnFundBatchApply = $('btnFundBatchApply');
+  if (btnFundBatchApply) {
+    btnFundBatchApply.addEventListener('click', function () {
+      var codes = fundBatchSelectedCodes();
+      if (!codes.length) { toast('请先勾选基金', 'err'); return; }
+      var sel = $('fundBatchCat');
+      applyFundCategory(codes, sel ? sel.value : '');
+    });
+  }
+
+  var btnFundBatchOut = $('btnFundBatchOut');
+  if (btnFundBatchOut) {
+    btnFundBatchOut.addEventListener('click', function () {
+      var codes = fundBatchSelectedCodes();
+      if (!codes.length) { toast('请先勾选基金', 'err'); return; }
+      applyFundCategory(codes, '');
+    });
+  }
+
+  var btnFundBatchExit = $('btnFundBatchExit');
+  if (btnFundBatchExit) btnFundBatchExit.addEventListener('click', function () { toggleFundBatch(false); });
 
   /* ---- 批量管理 ---- */
   var btnBatchMode = $('btnBatchMode');
@@ -4525,6 +5194,14 @@ function bindEvents() {
   var mk = $('modalConfirm');
   if (mk) {
     mk.addEventListener('click', function () {
+      // 文本输入弹窗：回调用返回值表达校验结果，返回 false 则保持弹窗打开
+      var pc = promptCallback;
+      if (typeof pc === 'function') {
+        var inp = $('modalInput');
+        if (pc(inp ? inp.value : '') === false) return;
+        closeConfirm();
+        return;
+      }
       var cb = confirmCallback;
       closeConfirm();
       if (typeof cb === 'function') cb();
@@ -4537,6 +5214,12 @@ function bindEvents() {
     });
   }
   document.addEventListener('keydown', function (e) {
+    // 文本输入弹窗打开时，回车等同于点「确定」
+    if (e.key === 'Enter' && promptCallback) {
+      var mk2 = $('modalConfirm');
+      if (mk2) { mk2.click(); e.preventDefault(); }
+      return;
+    }
     if (e.key === 'Escape') { closeConfirm(); hideSuggest(); hidePopup(); }
   });
 

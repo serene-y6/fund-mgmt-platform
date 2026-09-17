@@ -147,9 +147,72 @@ function emptyRecords() {
     fundOrder: [],
     fundPinned: {},
     fundSort: { key: '', dir: 'desc' },
+    categories: [],
+    fundCat: {},
+    catCollapsed: {},
     dismissedTodos: {},
     savedAt: null,
   };
+}
+
+// 自定义类别上限（与前端 CFG.CAT_MAX / CFG.CAT_NAME_MAX 保持一致）
+const CAT_MAX = 30;
+const CAT_NAME_MAX = 12;
+
+/**
+ * 自定义类别归一：只保留 { id, name }
+ * id 去重、name 去首尾空白且不得为空并截断、总量不超过 CAT_MAX
+ */
+function normalizeCategories(arr) {
+  const out = [];
+  if (!Array.isArray(arr)) return out;
+  // 无原型表：id 来自客户端 / 导入文件，避免 __proto__ / toString 之类的键污染去重表
+  const seen = Object.create(null);
+  for (const it of arr) {
+    if (out.length >= CAT_MAX) break;
+    if (!it || typeof it !== 'object') continue;
+    const id = String(it.id == null ? '' : it.id).trim().slice(0, 40);
+    const name = String(it.name == null ? '' : it.name).trim().slice(0, CAT_NAME_MAX);
+    if (!id || !name || seen[id]) continue;
+    seen[id] = true;
+    out.push({ id, name });
+  }
+  return out;
+}
+
+/**
+ * 分组收起状态归一：{ 类别 id: true } = 已收起，缺省 / 非 true = 展开（与前端同名函数规则一致）
+ * 只保留「分组仍然存在」的键（未分类组的键是空串 ''，单独放行）
+ */
+function normalizeCatCollapsed(obj, validIds) {
+  const out = {};
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  for (const key of Object.keys(obj)) {
+    const id = String(key == null ? '' : key).slice(0, 40);
+    if (id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+    if (id !== '' && (!validIds || !validIds[id])) continue;
+    if (obj[key] !== true) continue;
+    out[id] = true;
+  }
+  return out;
+}
+
+/** 基金 → 类别映射归一：只保留「目标类别仍然存在」的项，多余字段一律丢弃 */
+function normalizeFundCat(obj, validIds) {
+  const out = {};
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  for (const key of Object.keys(obj)) {
+    const code = String(key == null ? '' : key).slice(0, 20);
+    const v = obj[key];
+    if (!code || v === null || v === undefined) continue;
+    // 原型链上的名字不能当普通键存：赋值会改原型而不是加字段，映射会静默丢失
+    if (code === '__proto__' || code === 'constructor' || code === 'prototype') continue;
+    const catId = String(v).slice(0, 40);
+    if (!catId) continue;
+    if (validIds && !validIds[catId]) continue;
+    out[code] = catId;
+  }
+  return out;
 }
 
 /** 待办提醒的消除记录：{ 待办标识: 情境指纹 }，只接受字符串键值，限量防膨胀 */
@@ -177,6 +240,12 @@ function normalizeRecords(obj) {
     out.fundPinned = obj.fundPinned;
   }
   if (obj.fundSort && typeof obj.fundSort === 'object') out.fundSort = obj.fundSort;
+  // 自定义类别：类别表归一后再据此校验映射，避免留下指向已删类别的悬空映射
+  out.categories = normalizeCategories(obj.categories);
+  const catIds = Object.create(null);
+  for (const c of out.categories) catIds[c.id] = true;
+  out.fundCat = normalizeFundCat(obj.fundCat, catIds);
+  out.catCollapsed = normalizeCatCollapsed(obj.catCollapsed, catIds);
   out.dismissedTodos = normalizeDismissedTodos(obj.dismissedTodos);
   out.rev = typeof obj.rev === 'number' ? obj.rev : 0;
   out.savedAt = obj.savedAt || null;

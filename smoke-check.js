@@ -1555,6 +1555,281 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
 }
 
 /* ============================================================
+   28. 迭代 v2.12：基金列表自定义类别（拖拽归类 + 批量管理）
+   ============================================================ */
+console.log('\n【迭代 v2.12】自定义类别与批量归类');
+
+{
+  // --- 静态结构 ---
+  ok('状态含 categories / fundCat 两个持久化字段',
+     /categories: \[\],/.test(html) && /fundCat: \{\},/.test(html));
+  ok('状态含会话级 fundBatch（active / selected / target）',
+     /fundBatch: \{ active: false, selected: \{\}, target: '' \},/.test(html));
+  ok('类别上限常量集中在 CFG（CAT_MAX / CAT_NAME_MAX）',
+     /CAT_MAX: 30,/.test(html) && /CAT_NAME_MAX: 12/.test(html));
+  ok('Store.serialize 带上 categories 与 fundCat（备份 / 导入随之兼容）',
+     /categories: state\.categories,/.test(html) && /fundCat: state\.fundCat,/.test(html));
+  ok('applyData 归一类别，并在归一映射前先算出有效类别集合（映射与收起状态共用）',
+     /state\.categories = normalizeCategories\(data\.categories\);/.test(html) &&
+     /var catIds = categoryIdSet\(state\.categories\);/.test(html) &&
+     /state\.fundCat = normalizeFundCat\(data\.fundCat, catIds\);/.test(html) &&
+     /state\.catCollapsed = normalizeCatCollapsed\(data\.catCollapsed, catIds\);/.test(html));
+  ok('存在类别归一纯函数 normalizeCategories / normalizeFundCat / categoryIdSet',
+     /function\s+normalizeCategories\s*\(arr\)/.test(html) &&
+     /function\s+normalizeFundCat\s*\(obj, validIds\)/.test(html) &&
+     /function\s+categoryIdSet\s*\(list\)/.test(html));
+  ok('存在归类辅助纯函数 categoryOf / categoryName / fundCategoryGroups / catRowWithId',
+     /function\s+categoryOf\s*\(code\)/.test(html) &&
+     /function\s+categoryName\s*\(catId\)/.test(html) &&
+     /function\s+fundCategoryGroups\s*\(list\)/.test(html) &&
+     /function\s+catRowWithId\s*\(node\)/.test(html));
+  ok('单类别模型写在代码注释里（一只基金最多属于一个类别）',
+     /一只基金最多属于一个类别/.test(html));
+  ok('未分类恒排在自定义类别之后',
+     /groups\.push\(\{ id: '', name: '未分类', codes: none \}\);/.test(html));
+  ok('没有自定义类别时退回平铺表格（老行为零回归）',
+     /var grouping = state\.categories\.length > 0;/.test(html) &&
+     /var groups = grouping \? fundCategoryGroups\(list\) : \[\{ id: '', name: '', codes: list \}\];/.test(html));
+  ok('分组标题行 / 空组占位行都可作为拖拽放置目标',
+     /class="cat-row' \+ \(collapsed/.test(html) && /data-cat="' \+ escapeHtml\(grp\.id\)/.test(html) &&
+     /'<tr class="cat-empty" data-cat="' \+ escapeHtml\(grp\.id\) \+ '">'/.test(html));
+  ok('分组行 colspan=9 与 9 列表头一致（不破版）',
+     (html.match(/<td colspan="9" data-label="">/g) || []).length >= 2);
+  ok('标题行带改名 / 删除按钮（data-act=cat-rename / cat-del）',
+     /data-act="cat-rename"/.test(html) && /data-act="cat-del"/.test(html));
+  ok('批量模式下拖拽列换成勾选列（pick-col + data-fpick）',
+     /class="pick-col" data-label=""><label class="pick-box"/.test(html) && /data-fpick="/.test(html));
+  ok('批量模式下禁用行拖拽（避免两种拖拽语义打架）',
+     /var manual = !state\.fundSort\.key && !batching;/.test(html));
+  ok('drop 先分派「拖到类别分组」，再分派「拖到基金行」',
+     /var catTr = catRowWithId\(e\.target\);\s*if \(catTr\) \{\s*moveFundIntoCategoryHead\(dragCode, catTr\.getAttribute\('data-cat'\) \|\| ''\);/.test(html) &&
+     /moveFundToCategory\(dragCode, targetCode, rect \? \(e\.clientY - rect\.top\) < rect\.height \/ 2 : true\);/.test(html));
+  ok('拖到标题行 = 归入该类别并置于该组首位',
+     /function\s+moveFundIntoCategoryHead\s*\(dragCode, catId\)/.test(html) && /order\.unshift\(dragCode\);/.test(html));
+  ok('拖到基金行 = 归入该行所在类别并落到前 / 后',
+     /function\s+moveFundToCategory\s*\(dragCode, targetCode, before\)/.test(html) &&
+     /var cat = categoryOf\(targetCode\);/.test(html));
+  ok('拖拽高亮态清理包含 is-drop（不留残留样式）',
+     /trs\[i\]\.classList\.remove\('dragging', 'drop-target', 'is-drop'\);/.test(html));
+  ok('批量工具条含已选计数 / 全选 / 清除 / 归入 / 移出 / 退出',
+     /id="fundBatchCount"/.test(html) && /id="btnFundPickAll"/.test(html) && /id="btnFundPickNone"/.test(html) &&
+     /id="btnFundBatchApply"/.test(html) && /id="btnFundBatchOut"/.test(html) && /id="btnFundBatchExit"/.test(html));
+  ok('归入下拉把「未分类（移出类别）」作为同一入口的一项（归类与移出同源）',
+     /<option value="">未分类（移出类别）<\/option>/.test(html));
+  ok('类别下拉按签名缓存，刷新不重置用户选中的目标类别',
+     /var fundBatchCatSig = null;/.test(html) && /if \(sig !== fundBatchCatSig\) \{/.test(html));
+  ok('删除类别只解绑：不触碰 records，映射按有效类别重建，收起状态同步清理', (function () {
+    const src = extract('deleteFundCategory') || '';
+    return src.indexOf('state.records') < 0 &&
+           /state\.fundCat = normalizeFundCat\(state\.fundCat, ids\);/.test(src) &&
+           /state\.catCollapsed = state\.categories\.length \? normalizeCatCollapsed\(state\.catCollapsed, ids\) : \{\};/.test(src);
+  })());
+  ok('删除基金时同步清理其类别映射', /delete state\.fundCat\[code\];/.test(html));
+  ok('文本输入弹窗 showPrompt 复用同一个模态框（不新增弹层）',
+     /function\s+showPrompt\s*\(title, label, defVal, okLabel, cb\)/.test(html) &&
+     /class="field-input hidden" id="modalInput"/.test(html) &&
+     /promptCallback/.test(html));
+  ok('输入弹窗支持回车提交', /if \(e\.key === 'Enter' && promptCallback\)/.test(html));
+  ok('输入校验失败时弹窗保持打开（回调返回 false 即不关闭）',
+     /if \(pc\(inp \? inp\.value : ''\) === false\) return;/.test(html));
+  ok('勾选只更新工具条、不整表重绘（避免丢焦点）',
+     /buildFundBatchBar\(true\);/.test(html));
+  ok('危险键（__proto__ / toString）不会污染去重表与分桶表',
+     /var seen = Object\.create\(null\);/.test(html) &&
+     /var buckets = Object\.create\(null\);/.test(html) &&
+     /function categoryIdSet\(list\) \{\s*var out = Object\.create\(null\);/.test(html));
+
+  // --- 展开 / 收起 + 类别名醒目 ---
+  ok('状态含 catCollapsed（持久化：{ 类别 id: true } = 已收起，空串键 = 未分类组）',
+     /catCollapsed: \{\},/.test(html) && /未分类组的键是空串/.test(html));
+  ok('Store.serialize 带上 catCollapsed（收起状态随记录持久化）',
+     /catCollapsed: state\.catCollapsed,/.test(html));
+  ok('存在收起状态归一纯函数 normalizeCatCollapsed（只认 true、丢弃失效分组）',
+     /function\s+normalizeCatCollapsed\s*\(obj, validIds\)/.test(html));
+  ok('存在展开收起动作 toggleFundCat / toggleAllFundCats / allFundCatsCollapsed',
+     /function\s+toggleFundCat\s*\(catId\)/.test(html) &&
+     /function\s+toggleAllFundCats\s*\(\)/.test(html) &&
+     /function\s+allFundCatsCollapsed\s*\(\)/.test(html));
+  ok('标题行整行可点击展开收起（data-act=cat-toggle + data-collapsed）',
+     /data-act="cat-toggle"/.test(html) && /data-collapsed="' \+ \(collapsed \? '1' : '0'\)/.test(html));
+  ok('展开箭头为内联 SVG（非 emoji），收起时旋转 90°',
+     /class="cat-caret' \+ \(collapsed \? ' is-collapsed' : ''\)/.test(html) &&
+     /\.cat-caret\.is-collapsed \{ transform: rotate\(-90deg\); \}/.test(html));
+  ok('收起的分组只渲染标题行（组内行与空组占位行都跳过）',
+     /if \(collapsed\) continue;/.test(html));
+  ok('收起态写进 tr 的 class（is-collapsed），便于样式与断言',
+     /class="cat-row' \+ \(collapsed \? ' is-collapsed' : ''\)/.test(html));
+  ok('工具条有「全部展开 / 全部收起」按钮（没有类别时整颗隐藏）',
+     /id="btnFundCatToggleAll"/.test(html) && /id="fundCatToggleAllLabel"/.test(html) &&
+     /function\s+buildFundCatBar\s*\(grouping\)/.test(html) &&
+     /btn\.classList\.toggle\('hidden', !grouping\);/.test(html));
+  ok('全部按钮文案跟随状态（全收起时显示「全部展开」）',
+     /label\.textContent = allFundCatsCollapsed\(\) \? '全部展开' : '全部收起';/.test(html));
+  ok('「全部收起」包含未分类组（键为空串）',
+     /next\[''\] = true;/.test(html));
+  ok('单个 / 全部收起都落库（Store.save 后再 refreshAll）', (function () {
+    const a = extract('toggleFundCat') || '';
+    const b = extract('toggleAllFundCats') || '';
+    return /Store\.save\(\)\.then\(/.test(a) && /Store\.save\(\)\.then\(/.test(b);
+  })());
+  ok('归入类别后自动展开目标分组（收起的组也能看见结果）',
+     /delete state\.catCollapsed\[\(catId && ids\[catId\]\) \? catId : ''\];/.test(html) &&
+     /delete state\.catCollapsed\[valid\];/.test(html));
+  ok('类别名字号比基金名更大、字重更粗、用主文字色（醒目）',
+     /\.cat-title \{[^}]*font-size: 14\.5px; font-weight: 700; color: var\(--text\)/.test(html) &&
+     /\.funds \.f-name \{ font-weight: 600; font-size: 14px/.test(html));
+  ok('标题行可点击态：cursor pointer + 悬停高亮',
+     /\.funds tr\.cat-row \{ cursor: pointer; \}/.test(html) &&
+     /\.funds tr\.cat-row:hover > td \{ background: var\(--card-hover\); \}/.test(html));
+  ok('提示文案说明「点标题行可展开 / 收起」',
+     /点标题行可展开 \/ 收起/.test(html));
+}
+
+{
+  // --- 真实重放：抽出类别纯函数，用桩 CFG / state / uid 验证口径 ---
+  const CAT_STUB =
+    'var CFG = { CAT_MAX: 30, CAT_NAME_MAX: 12 };\n' +
+    'var uidSeq = 0;\n' +
+    'function uid() { uidSeq = uidSeq + 1; return "u" + uidSeq; }\n' +
+    'var state = { categories: [], fundCat: {} };\n';
+
+  let catApi = null;
+  try {
+    catApi = new Function(CAT_STUB +
+      (extract('normalizeCategories') || '') + '\n' +
+      (extract('normalizeFundCat') || '') + '\n' +
+      (extract('normalizeCatCollapsed') || '') + '\n' +
+      (extract('newCatId') || '') + '\n' +
+      (extract('categoryIdSet') || '') + '\n' +
+      (extract('categoryOf') || '') + '\n' +
+      (extract('categoryName') || '') + '\n' +
+      (extract('fundCategoryGroups') || '') + '\n' +
+      (extract('setFundCategory') || '') + '\n' +
+      'return { normalizeCategories: normalizeCategories, normalizeFundCat: normalizeFundCat,' +
+      ' normalizeCatCollapsed: normalizeCatCollapsed,' +
+      ' newCatId: newCatId, categoryIdSet: categoryIdSet, categoryOf: categoryOf,' +
+      ' categoryName: categoryName, fundCategoryGroups: fundCategoryGroups,' +
+      ' setFundCategory: setFundCategory, setState: function (s) { state = s; } };')();
+    ok('类别相关纯函数可独立执行', typeof catApi.fundCategoryGroups === 'function');
+  } catch (e) {
+    ok('类别相关纯函数可独立执行', false, e.message);
+  }
+
+  if (catApi) {
+    const nc = catApi.normalizeCategories;
+    const nf = catApi.normalizeFundCat;
+    const grp = catApi.fundCategoryGroups;
+    const sc = catApi.setFundCategory;
+
+    ok('normalizeCategories：非数组 / null / undefined → 空数组',
+       nc(null).length === 0 && nc(undefined).length === 0 && nc('x').length === 0 && nc({}).length === 0);
+    ok('normalizeCategories：名称去首尾空白',
+       nc([{ id: 'a', name: '  宽基  ' }])[0].name === '宽基');
+    ok('normalizeCategories：空名 / 纯空白名 / 无 id 一律丢弃',
+       nc([{ id: 'a', name: '   ' }, { name: 'x' }, { id: '', name: 'y' }]).length === 0);
+    ok('normalizeCategories：重复 id 只留第一个',
+       (function () { const r = nc([{ id: 'a', name: 'A' }, { id: 'a', name: 'B' }]); return r.length === 1 && r[0].name === 'A'; })());
+    ok('normalizeCategories：名称截断到 CAT_NAME_MAX = 12',
+       nc([{ id: 'a', name: '一二三四五六七八九十一二三' }])[0].name.length === 12);
+    ok('normalizeCategories：总量不超过 CAT_MAX = 30',
+       (function () {
+         const arr = [];
+         for (let i = 0; i < 50; i++) arr.push({ id: 'i' + i, name: 'n' + i });
+         return nc(arr).length === 30;
+       })());
+    ok('normalizeCategories：只保留 id / name 两个字段（脏字段被丢掉）',
+       (function () { const r = nc([{ id: 'a', name: 'A', junk: 1, n: [1, 2] }]); return Object.keys(r[0]).length === 2; })());
+    ok('normalizeCategories：非对象项被跳过',
+       nc([null, 'x', 5, { id: 'a', name: 'A' }]).length === 1);
+    ok('normalizeCategories：__proto__ / toString 作 id 不污染去重表（两者都保留）',
+       nc([{ id: '__proto__', name: 'A' }, { id: 'toString', name: 'B' }]).length === 2);
+
+    ok('normalizeFundCat：非对象 / 数组 → 空对象',
+       Object.keys(nf(null, {})).length === 0 && Object.keys(nf('x', {})).length === 0 &&
+       Object.keys(nf([1, 2], {})).length === 0);
+    ok('normalizeFundCat：目标类别已删除的映射被丢弃（基金回落未分类）',
+       (function () { const r = nf({ '110022': 'c1' }, { c2: true }); return r['110022'] === undefined; })());
+    ok('normalizeFundCat：有效映射保留',
+       (function () { const r = nf({ '110022': 'c1' }, { c1: true }); return r['110022'] === 'c1'; })());
+    ok('normalizeFundCat：null 值 / 空键 / 空值一律丢弃',
+       Object.keys(nf({ a: null, '': 'c1', b: '', c: undefined }, { c1: true })).length === 0);
+    ok('normalizeFundCat：__proto__ 不能当普通键存（避免映射静默丢失）',
+       Object.keys(nf(JSON.parse('{"__proto__":"c1"}'), { c1: true })).length === 0 &&
+       Object.keys(nf(JSON.parse('{"constructor":"c1"}'), { c1: true })).length === 0);
+
+    ok('newCatId 连续调用不重复且不与既有 id 冲突',
+       catApi.newCatId({}) !== catApi.newCatId({}) &&
+       catApi.newCatId({ c1: true, c2: true }).indexOf('c') === 0);
+
+    // 分组收起状态
+    const ncc = catApi.normalizeCatCollapsed;
+    ok('normalizeCatCollapsed：非对象 / 数组 → 空对象',
+       Object.keys(ncc(null, {})).length === 0 && Object.keys(ncc('x', {})).length === 0 &&
+       Object.keys(ncc([1], {})).length === 0);
+    ok('normalizeCatCollapsed：只认 true（false / 字符串 / null / 0 一律丢弃）',
+       Object.keys(ncc({ c1: false, c2: 'true', c3: null, c4: 0 }, { c1: true, c2: true, c3: true, c4: true })).length === 0);
+    ok('normalizeCatCollapsed：保留收起态',
+       (function () { const r = ncc({ c1: true, c2: true }, { c1: true, c2: true }); return r['c1'] === true && r['c2'] === true; })());
+    ok('normalizeCatCollapsed：失效分组的收起状态被丢弃（删类别后不留脏键）',
+       (function () { const r = ncc({ c1: true, c9: true }, { c1: true }); return r['c1'] === true && r['c9'] === undefined; })());
+    ok('normalizeCatCollapsed：空串键（未分类组）单独放行',
+       (function () { const r = ncc({ '': true }, { c1: true }); return r[''] === true; })());
+    ok('normalizeCatCollapsed：__proto__ / constructor 等危险键不进状态表',
+       Object.keys(ncc(JSON.parse('{"__proto__":true,"constructor":true}'), {})).length === 0);
+
+    // 分组视图
+    catApi.setState({ categories: [{ id: 'c1', name: '宽基' }, { id: 'c2', name: '行业' }], fundCat: { A: 'c2', B: 'c1' } });
+    const g1 = grp(['A', 'B', 'C']);
+    ok('分组顺序 = 类别定义顺序，未分类恒排最后',
+       g1.length === 3 && g1[0].id === 'c1' && g1[1].id === 'c2' && g1[2].id === '');
+    ok('基金按映射落到各自分组，未映射的进未分类',
+       g1[0].codes.join(',') === 'B' && g1[1].codes.join(',') === 'A' && g1[2].codes.join(',') === 'C');
+    ok('分组不丢基金：各组数量之和 = 传入数量',
+       g1[0].codes.length + g1[1].codes.length + g1[2].codes.length === 3);
+
+    catApi.setState({ categories: [{ id: 'c1', name: '宽基' }], fundCat: { A: 'c1', B: 'c1' } });
+    ok('同类别内保持传入顺序（拖拽 / 数值排序结果不被分组打乱）',
+       grp(['A', 'B'])[0].codes.join(',') === 'A,B' && grp(['B', 'A'])[0].codes.join(',') === 'B,A');
+
+    catApi.setState({ categories: [{ id: 'c1', name: '宽基' }, { id: 'c2', name: '行业' }], fundCat: {} });
+    ok('空类别也保留空组（供拖拽放置）',
+       grp([]).length === 3 && grp([]).every(x => x.codes.length === 0));
+
+    catApi.setState({ categories: [], fundCat: { A: 'gone' } });
+    ok('类别已删的悬空映射不产生幽灵分组，基金回到未分类',
+       (function () { const r = grp(['A']); return r.length === 1 && r[0].id === '' && r[0].codes.join(',') === 'A'; })());
+
+    catApi.setState({ categories: [], fundCat: {} });
+    ok('没有任何类别时只有「未分类」一组（= 平铺表格）',
+       grp(['A', 'B']).length === 1 && grp(['A', 'B'])[0].codes.join(',') === 'A,B');
+
+    // 归类动作
+    catApi.setState({ categories: [{ id: 'c1', name: '宽基' }, { id: 'c2', name: '行业' }], fundCat: {} });
+    ok('归入类别：返回真正变化的基金数', sc(['A', 'B'], 'c1') === 2);
+    ok('归入类别：映射生效且 categoryOf 可读回',
+       catApi.categoryOf('A') === 'c1' && catApi.categoryOf('B') === 'c1');
+    ok('重复归入同一类别 → 变化数 0（幂等，不产生无意义写入）', sc(['A'], 'c1') === 0);
+    ok('移动到另一类别 → 覆盖旧类别（单类别模型）',
+       sc(['A'], 'c2') === 1 && catApi.categoryOf('A') === 'c2');
+    ok('移出类别（catId 空串）→ 映射删除、回落未分类',
+       sc(['A'], '') === 1 && catApi.categoryOf('A') === '');
+    ok('传入已失效的类别 id → 视为移出类别（不会挂到不存在的分组）',
+       (function () { sc(['B'], 'c1'); const n = sc(['B'], 'gone'); return n === 1 && catApi.categoryOf('B') === ''; })());
+    ok('对未分类基金移出 → 变化数 0（幂等）', sc(['A'], '') === 0);
+    ok('categoryName：找到返回自定义名，未知 / 空 id 回落「未分类」',
+       catApi.categoryName('c1') === '宽基' && catApi.categoryName('') === '未分类' &&
+       catApi.categoryName('gone') === '未分类');
+    ok('归类后分组随之变化（数据 → 视图一致）',
+       (function () {
+         catApi.setState({ categories: [{ id: 'c1', name: '宽基' }], fundCat: {} });
+         sc(['X', 'Y'], 'c1');
+         const r = grp(['X', 'Y']);
+         return r[0].codes.join(',') === 'X,Y' && r[1].codes.length === 0;
+       })());
+  }
+}
+
+/* ============================================================
    汇总
    ============================================================ */
 console.log('\n' + '='.repeat(58));

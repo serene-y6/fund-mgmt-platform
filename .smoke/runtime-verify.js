@@ -865,6 +865,353 @@ function wait(ms) {
     }
   }
 
+  console.log('\n【11】我的基金：自定义类别（拖拽归类）+ 批量管理');
+
+  {
+    // 只取基金行；分组标题行 / 空组占位行不算
+    const fundRowsOf = () => Array.from(doc.querySelectorAll('#fundBody tr[data-code]'));
+    const rowCat = (c) => {
+      const tr = doc.querySelector('#fundBody tr[data-code="' + c + '"]');
+      return tr ? tr.getAttribute('data-cat') : null;
+    };
+    const readGroups = () => {
+      const out = [];
+      let cur = null;
+      for (const tr of Array.from(doc.querySelectorAll('#fundBody tr'))) {
+        const cls = tr.getAttribute('class') || '';
+        if (cls.indexOf('cat-row') >= 0) {
+          cur = { id: tr.getAttribute('data-cat'), text: tr.textContent.trim(), codes: [] };
+          out.push(cur);
+        } else if (tr.getAttribute('data-code') && cur) {
+          cur.codes.push(tr.getAttribute('data-code'));
+        }
+      }
+      return out;
+    };
+    const allCodes = fundRowsOf().map((tr) => tr.getAttribute('data-code'));
+
+    check('分类前为平铺表格：无分组标题行（老行为零回归）',
+          readGroups().length === 0 && allCodes.length >= 2,
+          'groups=' + readGroups().length + ' funds=' + allCodes.length);
+
+    /* ---- 新建类别 ---- */
+    const newCatBtn = doc.getElementById('btnFundCatNew');
+    check('卡片头部有「新建类别」按钮', !!newCatBtn);
+
+    async function createCat(name) {
+      newCatBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(80);
+      doc.getElementById('modalInput').value = name;
+      doc.getElementById('modalConfirm').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(250);
+    }
+    await createCat('宽基');
+    await createCat('行业');
+
+    const cats = (storeRef.data && storeRef.data.categories) || [];
+    check('新建类别已落库（2 个，顺序与名称保持）',
+          cats.length === 2 && cats[0].name === '宽基' && cats[1].name === '行业',
+          JSON.stringify(cats));
+    const catWide = cats[0] && cats[0].id;
+    const catInd = cats[1] && cats[1].id;
+
+    let gs = readGroups();
+    check('表格切为分组视图：自定义类别在前、「未分类」恒排最后',
+          gs.length === 3 && gs[0].id === catWide && gs[1].id === catInd && gs[2].id === '',
+          JSON.stringify(gs.map((g) => g.id)));
+    check('分组标题行显示类别名与基金数量',
+          gs[0].text.indexOf('宽基') >= 0 && /\d+\s*只/.test(gs[0].text), gs[0].text);
+    check('尚未归类时全部基金落在「未分类」',
+          gs[2].codes.length === allCodes.length, 'n=' + gs[2].codes.length);
+    check('空类别给出可拖入的占位行',
+          !!doc.querySelector('#fundBody tr.cat-empty') &&
+          /拖到这里/.test(doc.querySelector('#fundBody tr.cat-empty').textContent));
+
+    /* ---- 拖拽归类 1：拖到类别标题行 ---- */
+    const dragCode = allCodes[0];
+    const fundRow = doc.querySelector('#fundBody tr[data-code="' + dragCode + '"]');
+    check('分组视图下基金行仍可拖拽', fundRow.getAttribute('draggable') === 'true');
+
+    fundRow.dispatchEvent(new window.Event('dragstart', { bubbles: true }));
+    check('dragstart 后行进入 dragging 态',
+          (fundRow.getAttribute('class') || '').indexOf('dragging') >= 0);
+
+    const catTr = doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"]');
+    catTr.dispatchEvent(new window.MouseEvent('dragover', { bubbles: true }));
+    check('悬停在类别标题行上时该行高亮（is-drop）',
+          (catTr.getAttribute('class') || '').indexOf('is-drop') >= 0, catTr.getAttribute('class'));
+
+    catTr.dispatchEvent(new window.MouseEvent('drop', { bubbles: true }));
+    await wait(300);
+
+    gs = readGroups();
+    check('拖到标题行后该基金进入「宽基」分组',
+          gs[0].codes.indexOf(dragCode) >= 0,
+          JSON.stringify(gs.map((g) => g.id + ':' + g.codes.join('/'))));
+    check('基金行带上所属类别标记（data-cat）', rowCat(dragCode) === catWide, String(rowCat(dragCode)));
+    check('归类已随记录持久化（records.json 的 fundCat）',
+          !!(storeRef.data.fundCat && storeRef.data.fundCat[dragCode] === catWide),
+          JSON.stringify(storeRef.data.fundCat));
+    check('未分类组相应少一只',
+          gs[2].codes.length === allCodes.length - 1, 'n=' + gs[2].codes.length);
+    check('拖拽结束后高亮态已清理',
+          (catTr.getAttribute('class') || '').indexOf('is-drop') < 0);
+
+    /* ---- 拖拽归类 2：拖到另一只基金行 → 跟随该行的类别 ---- */
+    doc.querySelector('#fundBody tr[data-code="' + dragCode + '"]')
+       .dispatchEvent(new window.Event('dragstart', { bubbles: true }));
+    doc.querySelector('#fundBody tr[data-code="' + allCodes[1] + '"]')
+       .dispatchEvent(new window.MouseEvent('drop', { bubbles: true, clientY: 999 }));
+    await wait(300);
+    check('拖到基金行 → 跟随该行所在类别（此处回到未分类）',
+          rowCat(dragCode) === rowCat(allCodes[1]) && rowCat(dragCode) === '',
+          'drag=' + rowCat(dragCode) + ' target=' + rowCat(allCodes[1]));
+
+    /* ---- 批量管理 ---- */
+    const batchBtn = doc.getElementById('btnFundBatchMode');
+    const batchBar = doc.getElementById('fundBatchBar');
+    check('卡片头部有「批量管理」按钮', !!batchBtn);
+    check('批量工具条默认隐藏', batchBar.classList.contains('hidden'));
+
+    batchBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(200);
+
+    check('进入批量模式：工具条显示、按钮文案切成「退出批量」',
+          !batchBar.classList.contains('hidden') &&
+          doc.getElementById('fundBatchModeLabel').textContent === '退出批量',
+          doc.getElementById('fundBatchModeLabel').textContent);
+    check('批量模式下拖拽列换成勾选列（拖拽手柄消失）',
+          doc.querySelectorAll('#fundBody tr[data-code] td.pick-col input[data-fpick]').length === allCodes.length &&
+          doc.querySelectorAll('#fundBody .drag-handle').length === 0);
+    check('批量模式下基金行不可拖拽（勾选优先）',
+          fundRowsOf().every((tr) => tr.getAttribute('draggable') !== 'true'));
+
+    const catSel = doc.getElementById('fundBatchCat');
+    check('归入下拉含全部类别 + 未分类（未分类即移出）',
+          catSel.options.length === 3 && catSel.options[2].value === '',
+          Array.from(catSel.options).map((o) => o.value).join(','));
+
+    doc.getElementById('btnFundPickAll').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(200);
+    check('全选：已选数量 = 基金总数',
+          doc.getElementById('fundBatchCount').textContent === String(allCodes.length),
+          doc.getElementById('fundBatchCount').textContent);
+    check('全选：所有勾选框已勾上',
+          Array.from(doc.querySelectorAll('#fundBody input[data-fpick]')).every((c) => c.checked));
+    check('有选中项时批量按钮可用',
+          doc.getElementById('btnFundBatchApply').disabled === false &&
+          doc.getElementById('btnFundBatchOut').disabled === false);
+
+    catSel.value = catInd;
+    doc.getElementById('btnFundBatchApply').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    gs = readGroups();
+    check('批量归入：所选基金全部进入「行业」分组',
+          gs[1].codes.length === allCodes.length && gs[0].codes.length === 0 && gs[2].codes.length === 0,
+          JSON.stringify(gs.map((g) => g.id + ':' + g.codes.length)));
+    check('批量归入已持久化',
+          allCodes.every((c) => storeRef.data.fundCat[c] === catInd),
+          JSON.stringify(storeRef.data.fundCat));
+    check('批量归入后仍停留在批量模式（可继续下一步）', !batchBar.classList.contains('hidden'));
+
+    doc.getElementById('btnFundBatchOut').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    gs = readGroups();
+    check('批量移出：所选基金全部回到「未分类」',
+          gs[2].codes.length === allCodes.length && gs[1].codes.length === 0,
+          JSON.stringify(gs.map((g) => g.id + ':' + g.codes.length)));
+    check('批量移出后映射被清空（不残留悬空映射）',
+          allCodes.every((c) => storeRef.data.fundCat[c] === undefined),
+          JSON.stringify(storeRef.data.fundCat));
+
+    doc.getElementById('btnFundPickNone').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(200);
+    check('清除：已选归零且批量按钮禁用',
+          doc.getElementById('fundBatchCount').textContent === '0' &&
+          doc.getElementById('btnFundBatchApply').disabled === true);
+
+    doc.getElementById('btnFundBatchExit').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(200);
+    check('退出批量：工具条隐藏、勾选列消失、行恢复可拖拽',
+          batchBar.classList.contains('hidden') &&
+          doc.querySelectorAll('#fundBody td.pick-col').length === 0 &&
+          doc.querySelectorAll('#fundBody .drag-handle').length >= 1 &&
+          fundRowsOf().every((tr) => tr.getAttribute('draggable') === 'true'));
+
+    /* ---- 类别改名 ---- */
+    doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"] button[data-act="cat-rename"]')
+       .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(80);
+    check('改名弹窗带入当前名称', doc.getElementById('modalInput').value === '宽基',
+          doc.getElementById('modalInput').value);
+    doc.getElementById('modalInput').value = '宽基指数';
+    doc.getElementById('modalConfirm').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(250);
+    check('类别改名生效并持久化',
+          storeRef.data.categories[0].name === '宽基指数' &&
+          /宽基指数/.test(doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"]').textContent),
+          storeRef.data.categories[0].name);
+
+    /* ---- 删除类别：只解绑，不删基金与记录 ---- */
+    const recCountBefore = storeRef.data.records.length;
+    doc.querySelector('#fundBody tr[data-code="' + dragCode + '"]')
+       .dispatchEvent(new window.Event('dragstart', { bubbles: true }));
+    doc.querySelector('#fundBody tr.cat-row[data-cat="' + catInd + '"]')
+       .dispatchEvent(new window.MouseEvent('drop', { bubbles: true }));
+    await wait(300);
+    check('删除前该基金已在「行业」下', storeRef.data.fundCat[dragCode] === catInd,
+          JSON.stringify(storeRef.data.fundCat));
+
+    doc.querySelector('#fundBody tr.cat-row[data-cat="' + catInd + '"] button[data-act="cat-del"]')
+       .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(80);
+    check('删除类别需二次确认（先弹确认框）',
+          doc.getElementById('modalLayer').classList.contains('show'));
+    doc.getElementById('modalConfirm').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+
+    gs = readGroups();
+    check('删除类别后该分组消失，其中基金回落「未分类」',
+          !doc.querySelector('#fundBody tr.cat-row[data-cat="' + catInd + '"]') &&
+          gs.length === 2 && gs[1].id === '' && gs[1].codes.indexOf(dragCode) >= 0,
+          JSON.stringify(gs.map((g) => g.id + ':' + g.codes.join('/'))));
+    check('删除类别只解绑：买卖记录条数不变',
+          storeRef.data.records.length === recCountBefore, 'n=' + storeRef.data.records.length);
+    check('删除类别后指向它的映射被清除',
+          storeRef.data.fundCat[dragCode] === undefined &&
+          !JSON.stringify(storeRef.data.fundCat).includes(catInd),
+          JSON.stringify(storeRef.data.fundCat));
+
+    /* ---- 单个类别展开 / 收起 ---- */
+    const wideRow = () => doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"]');
+    const fundRowCount = () => doc.querySelectorAll('#fundBody tr[data-code]').length;
+
+    doc.querySelector('#fundBody tr[data-code="' + dragCode + '"]')
+       .dispatchEvent(new window.Event('dragstart', { bubbles: true }));
+    wideRow().dispatchEvent(new window.MouseEvent('drop', { bubbles: true }));
+    await wait(300);
+    check('准备态：该基金已在「宽基指数」组内', rowCat(dragCode) === catWide, String(rowCat(dragCode)));
+    check('展开态：全部基金行都可见', fundRowCount() === allCodes.length, 'rows=' + fundRowCount());
+
+    wideRow().dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('点击标题行收起该分组：组内基金行不再渲染（标题行仍在）',
+          !!wideRow() && wideRow().getAttribute('data-collapsed') === '1' &&
+          fundRowCount() === allCodes.length - 1,
+          'collapsed=' + wideRow().getAttribute('data-collapsed') + ' rows=' + fundRowCount());
+    check('收起后标题行仍显示数量与收起箭头',
+          /\d+\s*只/.test(wideRow().textContent) &&
+          !!wideRow().querySelector('.cat-caret.is-collapsed') && !!wideRow().querySelector('.cat-dot'),
+          wideRow().textContent.trim());
+    check('收起状态已持久化（records.json 的 catCollapsed）',
+          !!(storeRef.data.catCollapsed && storeRef.data.catCollapsed[catWide] === true),
+          JSON.stringify(storeRef.data.catCollapsed));
+    check('收起的分组不再渲染空组占位行',
+          !doc.querySelector('#fundBody tr.cat-empty[data-cat="' + catWide + '"]'));
+
+    wideRow().dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('再点一次展开：组内基金行回来、收起记录被清掉',
+          wideRow().getAttribute('data-collapsed') === '0' &&
+          fundRowCount() === allCodes.length &&
+          !storeRef.data.catCollapsed[catWide],
+          'rows=' + fundRowCount() + ' collapsed=' + JSON.stringify(storeRef.data.catCollapsed));
+
+    /* ---- 全部收起 / 全部展开 ---- */
+    const allBtn = doc.getElementById('btnFundCatToggleAll');
+    const allLabel = doc.getElementById('fundCatToggleAllLabel');
+    check('有类别时「全部收起」按钮可见且文案正确',
+          !allBtn.classList.contains('hidden') && allLabel.textContent === '全部收起',
+          allLabel.textContent);
+
+    allBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    const catRowEls = Array.from(doc.querySelectorAll('#fundBody tr.cat-row'));
+    check('全部收起：基金行全部隐藏，只剩分组标题行',
+          fundRowCount() === 0 && catRowEls.length === 2 &&
+          catRowEls.every((t) => t.getAttribute('data-collapsed') === '1'),
+          'rows=' + fundRowCount() + ' catRows=' + catRowEls.length);
+    check('「全部收起」包含未分类组（空串键）',
+          storeRef.data.catCollapsed[''] === true && storeRef.data.catCollapsed[catWide] === true,
+          JSON.stringify(storeRef.data.catCollapsed));
+    check('全部收起后按钮文案切成「全部展开」', allLabel.textContent === '全部展开', allLabel.textContent);
+
+    allBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('全部展开：基金行全部回来、收起记录清空',
+          fundRowCount() === allCodes.length &&
+          Object.keys(storeRef.data.catCollapsed || {}).length === 0,
+          'rows=' + fundRowCount() + ' collapsed=' + JSON.stringify(storeRef.data.catCollapsed));
+    check('全部展开后按钮文案回到「全部收起」', allLabel.textContent === '全部收起', allLabel.textContent);
+
+    /* ---- 拖进收起的组 → 自动展开 ---- */
+    wideRow().dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('准备态：宽基指数已收起', wideRow().getAttribute('data-collapsed') === '1');
+    doc.querySelector('#fundBody tr[data-code="' + allCodes[1] + '"]')
+       .dispatchEvent(new window.Event('dragstart', { bubbles: true }));
+    wideRow().dispatchEvent(new window.MouseEvent('drop', { bubbles: true }));
+    await wait(300);
+    check('拖进收起的组后自动展开，落点结果可见',
+          wideRow().getAttribute('data-collapsed') === '0' && rowCat(allCodes[1]) === catWide,
+          'collapsed=' + wideRow().getAttribute('data-collapsed') + ' cat=' + rowCat(allCodes[1]));
+
+    /* ---- 批量归入收起的组 → 自动展开 ---- */
+    batchBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(200);
+    doc.getElementById('btnFundPickAll').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(200);
+    doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"]')
+       .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('准备态：批量模式下也能收起分组',
+          doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"]').getAttribute('data-collapsed') === '1');
+    doc.getElementById('fundBatchCat').value = catWide;
+    doc.getElementById('btnFundBatchApply').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('批量归入收起的组后自动展开',
+          doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"]').getAttribute('data-collapsed') === '0' &&
+          storeRef.data.catCollapsed[catWide] === undefined,
+          JSON.stringify(storeRef.data.catCollapsed));
+    check('批量归入后所有基金都在「宽基指数」下',
+          allCodes.every((c) => rowCat(c) === catWide),
+          JSON.stringify(allCodes.map(rowCat)));
+
+    doc.getElementById('btnFundBatchExit').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(200);
+
+    /* ---- 删光所有类别：回到平铺视图，收起状态一并清空 ---- */
+    doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"]')
+       .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+    check('准备态：最后一个类别已被收起',
+          storeRef.data.catCollapsed[catWide] === true,
+          JSON.stringify(storeRef.data.catCollapsed));
+
+    doc.querySelector('#fundBody tr.cat-row[data-cat="' + catWide + '"] button[data-act="cat-del"]')
+       .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(80);
+    doc.getElementById('modalConfirm').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(300);
+
+    check('删光所有类别后回到平铺表格（不再有分组标题行）',
+          doc.querySelectorAll('#fundBody tr.cat-row').length === 0 &&
+          doc.querySelectorAll('#fundBody tr.cat-empty').length === 0,
+          'catRows=' + doc.querySelectorAll('#fundBody tr.cat-row').length);
+    check('删光所有类别后基金行全部回来', fundRowCount() === allCodes.length, 'rows=' + fundRowCount());
+    check('删光所有类别后收起状态被清空（不残留未分类组的收起标记）',
+          Object.keys(storeRef.data.catCollapsed || {}).length === 0,
+          JSON.stringify(storeRef.data.catCollapsed));
+    check('删光所有类别后「全部收起」按钮隐藏',
+          doc.getElementById('btnFundCatToggleAll').classList.contains('hidden'));
+
+    check('展开收起流程无 JS 异常',
+          errors.filter((e) => !/Not implemented|Could not parse CSS/i.test(e)).length === 0);
+
+    check('分类与批量归类流程无 JS 异常',
+          errors.filter((e) => !/Not implemented|Could not parse CSS/i.test(e)).length === 0);
+  }
+
   console.log('\n' + '='.repeat(58));
   console.log('  运行时验证：通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   console.log('='.repeat(58) + '\n');
