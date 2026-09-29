@@ -610,6 +610,16 @@ async function getFundDetail(code) {
       acMap = new Map();
     }
   }
+  // f10 兜底补齐：pingzhongdata 偶发停更（如 007721 卡在旧日期）时，
+  // 官方 f10 历史净值接口通常仍是新的。失败则忽略，不影响主数据。
+  try {
+    const lastTs = trend.length ? trend[trend.length - 1].ts : null;
+    const extra = await fetchRecentFromF10(code, lastTs);
+    if (extra.length) trend = mergePoints(trend, extra);
+  } catch (e) {
+    console.error('[nav] f10 补齐失败（忽略，不影响 pingzhongdata 数据）：', e.message);
+  }
+
   let divDays = 0;
   for (let i = 0; i < trend.length; i++) {
     trend[i].ac = acMap.has(trend[i].ts) ? acMap.get(trend[i].ts) : null;
@@ -630,6 +640,96 @@ async function getFundDetail(code) {
     // 含分红的交易日数量，便于核对复权口径是否生效
     divDays: divDays,
   };
+}
+
+/**
+ * f10 历史净值接口的日期字符串（YYYY-MM-DD）→ 时间戳。
+ * 与 pingzhongdata 口径对齐：ts 取北京时间当日零点（UTC 零点 − 8h）。
+ */
+function f10DateToTs(fsrq) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fsrq == null ? '' : fsrq));
+  if (!m) return null;
+  const ts = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return isNaN(ts) ? null : ts - 8 * 3600 * 1000;
+}
+
+/**
+ * 解析 f10 lsjz 接口响应 → 净值点数组（容错，不抛错）
+ * 行结构：{ FSRQ:'2026-09-28', DWJZ:'2.2477', LJJZ:'2.2477', JZZZL:'-0.29' }
+ */
+function parseF10Lsjz(raw) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    return [];
+  }
+  const list = (data && data.Data && data.Data.LSJZList) || [];
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    const ts = f10DateToTs(r && r.FSRQ);
+    const nav = parseFloat(r && r.DWJZ);
+    if (ts === null || !isFinite(nav) || nav <= 0) continue;
+    const ac = parseFloat(r && r.LJJZ);
+    const daily = parseFloat(r && r.JZZZL);
+    out.push({
+      ts: ts,
+      nav: nav,
+      daily: isFinite(daily) ? daily : null,
+      ac: isFinite(ac) ? ac : null,
+    });
+  }
+  return out;
+}
+
+/**
+ * 合并净值点：按 ts 去重（a 侧优先，即 pingzhongdata 数据优先），输出按时间升序
+ */
+function mergePoints(a, b) {
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i];
+    if (!p || typeof p.ts !== 'number' || seen.has(p.ts)) continue;
+    seen.add(p.ts);
+    out.push(p);
+  }
+  for (let i = 0; i < b.length; i++) {
+    const p = b[i];
+    if (!p || typeof p.ts !== 'number' || seen.has(p.ts)) continue;
+    seen.add(p.ts);
+    out.push(p);
+  }
+  out.sort(function (x, y) { return x.ts - y.ts; });
+  return out;
+}
+
+/**
+ * pingzhongdata 停更兜底：从 f10 历史净值接口翻页拉取最近净值，
+ * 直到最旧一条已接上现有序列（existingLastTs）或翻完上限。
+ * 只补缺口，不重建全量历史（全量仍以 pingzhongdata 为主）。
+ */
+async function fetchRecentFromF10(code, existingLastTs) {
+  const PAGE_SIZE = 49;
+  const MAX_PAGES = 8; // 49 × 8 ≈ 392 个交易日，足够覆盖长期停更
+  const collected = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const target =
+      'https://api.fund.eastmoney.com/f10/lsjz?fundCode=' + code +
+      '&pageIndex=' + page + '&pageSize=' + PAGE_SIZE;
+    const raw = await fetchText(target, 'https://fund.eastmoney.com/' + code + '.html');
+    const rows = parseF10Lsjz(raw);
+    if (!rows.length) break;
+    collected.push.apply(collected, rows);
+    let oldest = Infinity;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].ts < oldest) oldest = rows[i].ts;
+    }
+    if (existingLastTs == null || oldest <= existingLastTs) break; // 已与旧序列接上
+    if (rows.length < PAGE_SIZE) break; // 到底了
+  }
+  return collected;
 }
 
 /**

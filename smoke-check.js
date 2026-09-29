@@ -1906,6 +1906,102 @@ if (naw) {
 }
 
 /* ============================================================
+   【迭代 v2.14】pingzhongdata 停更兜底：f10 历史净值补齐
+   ============================================================ */
+console.log('\n【迭代 v2.14】pingzhongdata 停更兜底（f10 补齐）');
+
+function extractFrom(name, src) {
+  const re = new RegExp('function\\s+' + name + '\\s*\\([^)]*\\)\\s*\\{');
+  const mm = re.exec(src);
+  if (!mm) return null;
+  let depth = 1, i = mm.index + mm[0].length;
+  const start = i;
+  while (i < src.length && depth > 0) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') depth--;
+    i++;
+  }
+  return src.slice(mm.index, i);
+}
+
+const f10Src = [
+  extractFrom('f10DateToTs', serverSrc),
+  extractFrom('parseF10Lsjz', serverSrc),
+  extractFrom('mergePoints', serverSrc)
+].filter(Boolean).join('\n');
+
+ok('f10 三个纯函数可从源码抽出', f10Src.split('function').length >= 4,
+   '只抽到 ' + (f10Src.split('function').length - 1) + ' 个');
+
+let f10Box = null;
+try {
+  f10Box = new Function(f10Src + '\nreturn { f10DateToTs, parseF10Lsjz, mergePoints };')();
+} catch (e) { f10Box = null; }
+ok('f10 纯函数可独立执行', !!f10Box, f10Box ? '' : '执行失败');
+
+if (f10Box) {
+  /* ---- f10DateToTs：北京时间零点口径，与 pingzhongdata 对齐 ---- */
+  const ts928 = f10Box.f10DateToTs('2026-09-28');
+  ok('f10DateToTs = 北京时间 2026-09-28 零点',
+     ts928 === Date.UTC(2026, 8, 28) - 8 * 3600 * 1000, 'got ' + ts928);
+  ok('非法日期返回 null',
+     f10Box.f10DateToTs('') === null && f10Box.f10DateToTs('2026/09/28') === null &&
+     f10Box.f10DateToTs(null) === null);
+  ok('跨年日期 2026-01-01 正确',
+     f10Box.f10DateToTs('2026-01-01') === Date.UTC(2026, 0, 1) - 8 * 3600 * 1000);
+
+  /* ---- parseF10Lsjz：真实接口响应结构 ---- */
+  const fakeResp = JSON.stringify({
+    ErrCode: 0, TotalCount: 3000,
+    Data: { LSJZList: [
+      { FSRQ: '2026-09-28', DWJZ: '2.2477', LJJZ: '2.2477', JZZZL: '-0.29' },
+      { FSRQ: '2026-09-24', DWJZ: '2.2543', LJJZ: '2.2543', JZZZL: '-0.12' },
+      { FSRQ: '2026-09-23', DWJZ: '',      LJJZ: '',      JZZZL: '' },      // 脏行：应跳过
+      { FSRQ: 'bad-date',  DWJZ: '1.0',    LJJZ: '1.0',   JZZZL: '0' }      // 脏行：应跳过
+    ] }
+  });
+  const rows = f10Box.parseF10Lsjz(fakeResp);
+  ok('f10 响应解析出 2 个有效净值点', rows.length === 2, 'got ' + rows.length);
+  ok('净值点字段齐全（ts/nav/daily/ac）',
+     rows[0] && rows[0].nav === 2.2477 && rows[0].daily === -0.29 && rows[0].ac === 2.2477,
+     JSON.stringify(rows[0]));
+  ok('两行日期差 = 4 天（跨中秋假期）',
+     rows[0].ts - rows[1].ts === 4 * 24 * 3600 * 1000);
+  ok('非法 JSON 返回空数组', f10Box.parseF10Lsjz('not-json').length === 0);
+  ok('空列表返回空数组', f10Box.parseF10Lsjz('{"Data":{}}').length === 0);
+
+  /* ---- mergePoints：停更场景重放（007721 卡在 9/23）---- */
+  const T = (y, m, d) => Date.UTC(y, m - 1, d) - 8 * 3600 * 1000;
+  const stale = [
+    { ts: T(2026, 9, 22), nav: 2.2715, daily: 0, ac: 2.2715 },
+    { ts: T(2026, 9, 23), nav: 2.2570, daily: -0.64, ac: 2.2570 }
+  ];
+  const fromF10 = [
+    { ts: T(2026, 9, 23), nav: 2.2570, daily: -0.64, ac: 2.2570 }, // 重叠：去重
+    { ts: T(2026, 9, 24), nav: 2.2543, daily: -0.12, ac: 2.2543 }, // 新增
+    { ts: T(2026, 9, 28), nav: 2.2477, daily: -0.29, ac: 2.2477 }  // 新增（跨假期）
+  ];
+  const merged = f10Box.mergePoints(stale, fromF10);
+  ok('合并后补齐 4 个交易日', merged.length === 4, 'got ' + merged.length);
+  ok('合并后按时间升序',
+     merged.every((p, i) => i === 0 || merged[i - 1].ts < p.ts));
+  ok('重叠日期保留 pingzhongdata 侧数据',
+     merged[1].ts === T(2026, 9, 23) && merged[1].nav === 2.2570);
+  ok('空侧合并安全',
+     f10Box.mergePoints([], fromF10).length === 3 &&
+     f10Box.mergePoints(stale, []).length === 2);
+
+  /* ---- 服务端确实接入了兜底 ---- */
+  ok('getFundDetail 内调用 fetchRecentFromF10',
+     /fetchRecentFromF10\(/.test(serverSrc) &&
+     /const\s+extra\s*=\s*await\s+fetchRecentFromF10/.test(serverSrc));
+  ok('f10 域名在白名单内（api.fund.eastmoney.com ∈ *.eastmoney.com）',
+     /isAllowedUpstream/.test(serverSrc) && /\.eastmoney\.com/.test(serverSrc));
+  ok('f10 失败不影响主数据（try/catch 包裹兜底）',
+     /\[\s*nav\]\s*f10\s*补齐失败/.test(serverSrc));
+}
+
+/* ============================================================
    汇总
    ============================================================ */
 console.log('\n' + '='.repeat(58));
