@@ -22,7 +22,7 @@
 - [八、技术说明](#八技术说明)
 - [九、测试与验收](#九测试与验收)
 - [十、运维与维护须知](#十运维与维护须知)
-- [十一、变更记录（v1.3 → v2.13）](#十一变更记录v13--v213)
+- [十一、变更记录（v1.3 → v2.14）](#十一变更记录v13--v214)
 - [十二、常见问题](#十二常见问题)
 - [十三、免责声明](#十三免责声明)
 
@@ -47,7 +47,7 @@
 | 前端 | 单文件 HTML（`public/index.html`），CSS/JS/图表/图标**全部内联**，零外部依赖 |
 | 后端 | `server.js`，仅使用 Node 内置模块（`http`/`https`/`fs`/`path`/`url`），**无需 npm install** |
 | 数据源 | 天天基金（东方财富）公开接口，由本地服务代理转发，规避浏览器跨域限制 |
-| 存储 | **记录与净值缓存分离**：`data/records.json`（不可再生，带 rev 并发校验 + 自动快照 + localStorage 兜底）、`data/navCache.json`（可再生，单只增量写入） |
+| 存储 | **记录与净值缓存分离**：`data/records.json`（不可再生，带 rev 并发校验 + 自动快照 + localStorage 兜底）、`data/navCache.json`（可再生，按基金更新内存后整体重写文件） |
 | 安全 | 仅监听 `127.0.0.1`；校验 `Host`/`Origin`，拒绝非本机页面的跨源读写；不下发任何 CORS 响应头 |
 | 运行依赖 | Node.js（`C:\Program Files\nodejs` 或 PATH 中任意可用的 node） |
 
@@ -377,7 +377,7 @@ node server.js
 | 存储位置 | 说明 |
 |---|---|
 | `data/records.json` | **主存储**：买卖记录（只有几 KB），原子写入，带 `rev` 版本号 + localStorage 双写 + 自动快照 |
-| `data/navCache.json` | 净值缓存，属于可重建数据，单只基金增量写入；删掉后点「加载净值」即可恢复 |
+| `data/navCache.json` | 净值缓存，属于可重建数据，按基金更新内存后整体重写文件；删掉后点「加载净值」即可恢复 |
 | `data/backups/` | 每次写入前自动生成的记录快照（5 分钟节流，保留最近 8 份） |
 | 浏览器 localStorage | 兜底备份（只存记录，不再被几 MB 净值挤爆配额），key `wb_fund_workbench_records_v2`；旧 key `wb_fund_workbench_v1` 在服务端存档成功后自动释放 |
 
@@ -444,7 +444,7 @@ node server.js
 | `/api/store` | GET | 读取记录（返回 `rev`；文件损坏时返回 `corrupt` 标记） |
 | `/api/store` | POST | 保存记录（校验 `rev`，冲突返回 409 + 服务端最新数据；含待办忽略记录 `dismissedTodos`） |
 | `/api/nav` | GET | 读取全部净值缓存 |
-| `/api/nav?code=` | POST | 写入/更新单只基金净值（增量，不搬整包） |
+| `/api/nav?code=` | POST | 写入/更新单只基金净值（按基金更新内存后整体重写文件） |
 | `/api/nav` | POST | 整体替换净值缓存（导入备份时使用） |
 | `/api/nav?code=` | DELETE | 删除单只基金净值 |
 | `/api/fund/search?key=` | GET | 基金代码或名称搜索 |
@@ -485,7 +485,7 @@ node server.js
 │   └── store.json.migrated-*.bak  # 旧版单文件（迁移后保留）
 ├── README.md                   # 本文档（唯一文档）
 ├── .gitignore
-├── smoke-check.js              # 静态规范自检（463 项）
+├── smoke-check.js              # 静态规范自检（491 项）
 └── .smoke/
     ├── server-test.js          # 服务端契约测试（54 项）
     ├── runtime-verify.js       # 运行时验证（210 项）
@@ -562,7 +562,7 @@ node server.js
                                    └ 409 冲突 → 用户选择：覆盖 / 加载对方数据
 
 净值加载：GET /api/fund/nav?code= → 内存 state.funds
-                              └→ POST /api/nav?code=（单只增量写入，不搬整包）
+                              └→ POST /api/nav?code=（按基金更新内存后整体重写文件）
 
 跨标签页：localStorage 写入触发另一窗口的 storage 事件 → 自动拉平
 异常降级：接口失败 → 仍写 localStorage，同步状态显示「本地模式」，页面继续可用
@@ -607,12 +607,12 @@ node server.js
 
 | 套件 | 文件 | 验收项数 | 命令 |
 |---|---|---|---|
-| 静态规范自检 | `smoke-check.js` | 463 | `node smoke-check.js` |
+| 静态规范自检 | `smoke-check.js` | 491 | `node smoke-check.js` |
 | 服务端契约测试 | `.smoke/server-test.js` | 54 | `node .smoke/server-test.js` |
 | 运行时验证 | `.smoke/runtime-verify.js` | 210 | `NODE_PATH=<node_modules> node .smoke/runtime-verify.js` |
 | 边界与压力测试 | `.smoke/edge-test.js` | 68 | `NODE_PATH=<node_modules> node .smoke/edge-test.js` |
 | 悬停交互专项 | `.smoke/hover-test.js` | 29 | `NODE_PATH=<node_modules> node .smoke/hover-test.js` |
-| **合计** | | **824** | 全部通过（失败数 0） |
+| **合计** | | **852** | 全部通过（失败数 0） |
 
 ```bash
 # 静态规范自检（零外链、DAG 调用链、配色、口径算法重放等）
@@ -638,6 +638,9 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 - 无 emoji 当图标；字体为系统字体栈
 - 涨红跌绿（国内习惯）、货币统一 ¥
 - 响应式：窄屏单列、表格转卡片、输入框字号 ≥16px、适配 iPhone 底部安全区
+- 页面宽度跟随表格（v2.14）：`.app` 默认 1180px；每次渲染后 `fitAppWidth()` 实测最宽表格的欠缺宽度，写进 `--app-w` 把整页加宽到表格刚好放下（上限 = 视口宽度），`max-width: 100%` 保证**任何宽度下都不出现整页横向滚动条**；窗口缩放后防抖 120ms 重算
+- 窄屏（≤760px）：页面满宽（`--app-w` 被忽略）、表格转卡片列表、区间按钮组换行、超长数值允许断行——360px 宽的手机上也无溢出
+- 中等宽度（761~1300px）：表格 13.5px、单元格左右内边距 12→9px，让 9~10 列表格在 1280 宽的窗口里也能完整展示
 - 无登录/账号相关代码
 - 页面内**禁止**出现把 `-webkit-user-drag` 置为 `none` 的全局样式（会静默压掉 `draggable="true"`，导致拖拽失效）
 
@@ -754,7 +757,7 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 
 - 新增功能时保持：单文件全内联、零外部依赖、图表手写 SVG、`refreshAll()` 统一调度、渲染函数互不调用
 - 函数调用链必须保持无环（`smoke-check.js` 会校验）；需要互相触发的逻辑走"改数据 → refreshAll"
-- 每次改动后必须跑通**五套测试（824 项）**再交付
+- 每次改动后必须跑通**五套测试（847 项）**再交付
 - 新增/修改 API 时同步更新 `.smoke/server-test.js` 的契约断言
 - 类别相关的新增纯函数（归一 / 分组 / 归类）保持"接收数据返回数据"的形态，只读 `state` 的函数不得反向调用渲染层——这样它们才能被 `smoke-check.js` 用 `extract()` + `new Function` 单独重放
 
@@ -797,10 +800,12 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 - **收起状态与「未分类」组共享同一套机制**：没有自定义类别时整张表是平铺的，此时不存在分组、也就没有收起（「全部收起」按钮会隐藏）；**删光所有类别时收起状态一并清空**（回到平铺视图后收起已无意义，避免下次新建类别时「未分类」莫名是收起的）
 - **收起状态存在记录文件里**：随 `records.json` 备份 / 导入迁移到新机器，因此新机器上打开可能看到部分分组是收起的（这是预期的，不是数据缺失）
 - **只有一个全局的「全部收起」**：不做「按类别记住上次状态」之外的记忆（如按时间自动展开），也不给收起状态单独排序
+- **页面宽度只在渲染后调整一次**（v2.14）：`fitAppWidth()` 挂在 `refreshAll()` 末尾与 `resize` 事件上；表格宽度变化（如进入批量管理多出勾选列）也走 `refreshAll()`，因此会跟着重算。它只写 CSS 变量 `--app-w`，不改任何内容
+- **761~1240px 的窗口宽度下，基金表格仍需在卡片内横滑**（v2.14 已知边界）：这张表有 9 列（固定列宽合计 894px + 基金名 + 4 个操作按钮），实测最小需要约 1218px 的页面宽度；窄于这个宽度时页面本身不会横向滚动（`max-width: 100%` 兜住），只有表格容器内部横滑。再窄到 ≤760px 就整体转卡片列表，反而没有横滑
 
 ---
 
-## 十一、变更记录（v1.3 → v2.13）
+## 十一、变更记录（v1.3 → v2.14）
 
 ### 11.1 v1.3 → v2（按"第一性原理"审查后处理的 P0 问题）
 
@@ -812,7 +817,7 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 | 4 | 通配 CORS，任意网页可读写本机持仓 | 移除 CORS 响应头 + `Host`/`Origin` 校验 |
 | 5 | 未使用累计净值，分红被当成下跌 | 解析并按时间戳对齐 `ac`，涨跌与盈亏改为含分红口径；无数据时优雅退化 |
 | 7 | 末条为卖出时「最近一次买入」静默失效 | 改为定位最后一次**买入**记录（图例、今日待办、卡片一致） |
-| 9 | 净值缓存与记录混装，双写濒临配额 | 拆分 `records.json` / `navCache.json`，净值单只增量写入；记录侧仅 1.5KB |
+| 9 | 净值缓存与记录混装，双写濒临配额 | 拆分 `records.json` / `navCache.json`，净值按基金更新内存后整体重写文件；记录侧仅 1.5KB |
 
 顺带修复：`escapeHtml` 的 `>` 转义规则曾被一段外部注入文本破坏（`index.html:929`，实测不转义 `>`），已还原并加入断言防回归。
 
@@ -1119,6 +1124,58 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 
 **测试总数**：758 → **824 项**，全部通过（463 / 54 / 210 / 68 / 29）。
 
+### 11.16 v2.13 → v2.14（页面宽度跟随表格 · 窄屏不再溢出）
+
+**起因**：页面固定 `max-width: 1180px`，而「我的基金」表（9 列）与「买卖记录」表（10 列）的固有宽度会随基金名、备注增长到 1200px 上下——于是明明屏幕很宽，表格却在卡片里横滑，页面两侧还留着一大截空白。窄屏另有一处溢出：8 档区间按钮组是 `inline-flex` 不换行，一行约 510px，在 390px 的手机上会把整页撑出横向滚动条。
+
+**设计取舍**
+
+1. **用实测欠缺量加宽，而不是给容器设 `max-content`**：`width: max-content` 会让**任何**长文本（顾比建议、待办提示这类整句文案的固有宽度可达 2000px+）参与决定页面宽度，页面会被文字撑得比表格还宽。改成渲染后实测「表格还差多少像素」（`scrollWidth - clientWidth`），只补这个差值，页面宽度就正好等于最宽的表格
+2. **只加宽、上限是视口**：`max-width: 100%` 保证加宽也不会顶出整页横向滚动条；实在放不下时退回卡片内横滑兜底（见 10.5）
+3. **宽度调整放在 `refreshAll()` 末尾**：位置在全部渲染函数之后，顺序仍由调度层决定，渲染函数之间不新增调用；只写 `--app-w` 一个 CSS 变量，不动 DOM 内容
+4. **中等宽度压缩表格**：1280 宽的窗口差 10px 就能放下整张表，把 761~1300px 区间的表头/单元格内边距 12→9px、字号 14→13.5px，省下的 ~75px 刚好补上
+5. **窄屏修掉既有溢出**：区间按钮组改 `flex-wrap: wrap`（8 档按钮换成 2 行铺满）、`stat` 允许收缩、超长数值 `overflow-wrap: anywhere`
+
+| 变更 | 文件 | 说明 |
+|---|---|---|
+| 页面宽度模型 | `public/index.html` | `.app` 由 `max-width: 1180px` 改为 `width: var(--app-w, 1180px); max-width: 100%`；`.app` 补 `id="app"` 供 JS 定位 |
+| 新增布局层函数 | `public/index.html` | `fitAppWidth()`（测量并写 `--app-w`，窄屏/隐藏卡片/测量不可用一律跳过）、`nextAppWidth(base, deficit, viewport)`（纯函数，返回 0 = 用默认宽度） |
+| 调用时机 | `public/index.html` | `refreshAll()` 末尾（渲染完毕后）；`resize` 事件 `setTimeout` 防抖 120ms 重算 |
+| 新增常量 | `public/index.html` | `CFG.NARROW_MAX = 760`（与 CSS `@media (max-width: 760px)` 对齐）、`CFG.APP_BASE_WIDTH = 1180` |
+| 窄屏修复 | `public/index.html` | `.app { width: 100% }`；区间按钮组换行；`.stat { min-width: 0 }`、`.stat-value { overflow-wrap: anywhere }` |
+| 中等宽度压缩 | `public/index.html` | 新增 `@media (min-width: 761px) and (max-width: 1300px)`：`table.rec` 13.5px、单元格左右内边距 9px |
+| 新增断言 | `smoke-check.js` | 静态 16 项 + `nextAppWidth` 重放 7 项（放得下→0、按欠缺加宽、上限=视口、测量不可用不放大、负数/NaN 不改、单调性） |
+| 文档同步 | `README.md` | 7（项数）、9.1（项数）、9.2（响应式四条）、10.4、10.5（新增边界）、FAQ 无变化 |
+
+**实测（Chromium，逐宽度量 `document.documentElement.scrollWidth - clientWidth` 与表格容器 `scrollWidth - clientWidth`）**
+
+| 窗口宽 | 页面宽度 | 整页横向溢出 | 表格是否完整展示 |
+|---|---|---|---|
+| 1920 / 1600 / 1440 / 1366 | 1275px（`--app-w`） | 0 | 是（两张表 over = 0） |
+| 1280 | 1218px | 0 | 是（压缩模式，表格 1144px） |
+| 1137 ~ 761 | 视口宽（封顶） | 0 | 否，卡片内横滑（见 10.5） |
+| 430 / 390 / 360 | 满宽 | 0 | 表格转卡片；区间按钮组 2 行（317×72px） |
+
+**测试总数**：824 → **847 项**，全部通过（486 / 54 / 210 / 68 / 29）。
+
+### v2.15 — 安全与卫生加固（对抗式审查后修复）
+
+| 项 | 文件 | 说明 |
+|---|---|---|
+| 文档对齐 | `README.md` | navCache「单只增量写入」措辞改为「按基金更新内存后整体重写文件」（与实现一致）；smoke-check 项数 486 → 491，合计 847 → 852 |
+| 服务端字段归一 | `server.js` | `normalizeRecords` 增加 `currentCode` / `fundOrder` / `fundPinned` / `fundSort` 白名单归一：基金代码必须 6 位数字、危险键（`__proto__` / `constructor` / `prototype`）丢弃、`fundSort.key` 限 `vsBuy` / `vsSell` / `mdd` |
+| 上游请求白名单 | `server.js` | `fetchText` 入口与每次重定向前校验协议（`http` / `https`）与主机（`*.eastmoney.com`），防 SSRF |
+| 保存串行化 | `server.js` | `saveRecords` 改为单进程内 promise 链排队，消除 load → check rev → write 的 TOCTOU 窗口 |
+| 搜索关键词限长 | `server.js` | `/api/fund/search` 的 `key` 上限 32 字符 |
+| 端口占用退出码 | `server.js` | `EADDRINUSE` 退出码 0 → 1，让启动脚本能识别启动失败 |
+| 备注长度统一 | `public/index.html` | `addRecord` 的 `note` 截断到 30 字符（与 `editRecord` 及 `maxlength` 一致） |
+| 启动脚本健壮性 | `启动.cmd` | 移除写死的 WorkBuddy 专用 node 路径，避免换机器即失效 |
+| HTML 清理 | `public/index.html` | 清除 225 个历史编辑器残留的 `data-page-node-id` 属性 |
+| 数据仓库 .gitignore | `data/.gitignore` | 新增 `*.bak` 排除规则，避免迁移副本 / 损坏隔离副本入库 |
+| 工作空间清理 | — | 删除 8 个 `.wb-*` 临时跑测产物（违反「用完清理」约定） |
+
+**测试总数**：847 → **852 项**，全部通过（491 / 54 / 210 / 68 / 29）。
+
 ---
 
 
@@ -1226,7 +1283,7 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 当前为纯本地应用。换机器时用「备份」导出 JSON，在新机器「导入」即可迁移。
 
 **Q：移动端能用吗？**
-页面本身响应式（窄屏单列、表格转卡片、适配 iPhone 底部安全区，窄屏可用），但未做手机端的专门交互规则；拖拽排序仅桌面端可用。已知边界：记录类型仅买入/卖出两种，卖出时不会校验份额是否超过持仓。
+页面本身响应式（窄屏单列、表格转卡片、适配 iPhone 底部安全区，窄屏可用），但未做手机端的专门交互规则；拖拽排序仅桌面端可用。桌面端页面宽度会跟着表格实际宽度走（v2.14，见 9.2）。已知边界：记录类型仅买入/卖出两种，卖出时不会校验份额是否超过持仓。
 
 **Q：为什么卖出记录里的金额和份额有时对不上？**
 卖出金额即卖出回款，份额 = 金额 ÷ 当日净值。非交易日（周末/节假日）会取此前最近一个交易日的收盘净值并在净值后标 `*`，因此与"当天"直觉可能有差异。

@@ -159,6 +159,64 @@ function emptyRecords() {
 const CAT_MAX = 30;
 const CAT_NAME_MAX = 12;
 
+// 基金代码格式：6 位数字
+const FUND_CODE_RE = /^\d{6}$/;
+
+/**
+ * currentCode 归一：必须是 6 位基金代码或空串
+ */
+function normalizeCurrentCode(v) {
+  const s = String(v == null ? '' : v).slice(0, 20);
+  return FUND_CODE_RE.test(s) ? s : '';
+}
+
+/**
+ * fundOrder 归一：元素必须是 6 位基金代码字符串、去重、限量 500
+ */
+function normalizeFundOrder(arr) {
+  const out = [];
+  if (!Array.isArray(arr)) return out;
+  const seen = Object.create(null);
+  for (let i = 0; i < arr.length && out.length < 500; i++) {
+    const code = String(arr[i] == null ? '' : arr[i]).slice(0, 20);
+    if (!FUND_CODE_RE.test(code) || seen[code]) continue;
+    seen[code] = true;
+    out.push(code);
+  }
+  return out;
+}
+
+/**
+ * fundPinned 归一：键必须是 6 位基金代码、值必须严格为 true；危险键丢弃
+ * 防止 __proto__ / constructor 等键污染原型链，也防止任意字符串键撑大文件
+ */
+function normalizeFundPinned(obj) {
+  const out = {};
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    if (!FUND_CODE_RE.test(k)) continue;
+    if (obj[k] !== true) continue;
+    out[k] = true;
+  }
+  return out;
+}
+
+/**
+ * fundSort 归一：只保留白名单 key 与 desc/asc 方向
+ */
+function normalizeFundSort(obj) {
+  const out = { key: '', dir: 'desc' };
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  const k = String(obj.key == null ? '' : obj.key);
+  if (k === 'vsBuy' || k === 'vsSell' || k === 'mdd') out.key = k;
+  const d = String(obj.dir == null ? '' : obj.dir);
+  if (d === 'desc' || d === 'asc') out.dir = d;
+  return out;
+}
+
 /**
  * 自定义类别归一：只保留 { id, name }
  * id 去重、name 去首尾空白且不得为空并截断、总量不超过 CAT_MAX
@@ -234,12 +292,10 @@ function normalizeRecords(obj) {
   const out = emptyRecords();
   if (!obj || typeof obj !== 'object') return out;
   if (Array.isArray(obj.records)) out.records = obj.records;
-  if (typeof obj.currentCode === 'string') out.currentCode = obj.currentCode;
-  if (Array.isArray(obj.fundOrder)) out.fundOrder = obj.fundOrder;
-  if (obj.fundPinned && typeof obj.fundPinned === 'object' && !Array.isArray(obj.fundPinned)) {
-    out.fundPinned = obj.fundPinned;
-  }
-  if (obj.fundSort && typeof obj.fundSort === 'object') out.fundSort = obj.fundSort;
+  out.currentCode = normalizeCurrentCode(obj.currentCode);
+  out.fundOrder = normalizeFundOrder(obj.fundOrder);
+  out.fundPinned = normalizeFundPinned(obj.fundPinned);
+  out.fundSort = normalizeFundSort(obj.fundSort);
   // 自定义类别：类别表归一后再据此校验映射，避免留下指向已删类别的悬空映射
   out.categories = normalizeCategories(obj.categories);
   const catIds = Object.create(null);
@@ -298,24 +354,33 @@ function loadRecords() {
 }
 
 /**
- * 保存记录：带 rev 并发校验
+ * 保存记录：带 rev 并发校验，且单进程内串行化执行
  *   - 客户端 rev 与服务端不一致 → conflict（绝不静默覆盖，交由用户决定）
  *   - 通过 → 先快照再写入，rev + 1
+ *   - 串行化：用 promise 链排队，确保 load → check rev → write 这一串操作
+ *     不会被并发请求交错（避免 TOCTOU 导致后写覆盖先写）
  */
+let _saveChain = Promise.resolve();
 function saveRecords(obj) {
-  const cur = loadRecords();
-  const currentRev = cur.data.rev || 0;
-  if (typeof obj.rev === 'number' && obj.rev !== currentRev) {
-    return { conflict: true, rev: currentRev, data: cur.data };
-  }
-  const next = normalizeRecords(obj);
-  next.version = STORE_VERSION;
-  next.rev = currentRev + 1;
-  next.savedAt = Date.now();
+  const run = function () {
+    const cur = loadRecords();
+    const currentRev = cur.data.rev || 0;
+    if (typeof obj.rev === 'number' && obj.rev !== currentRev) {
+      return { conflict: true, rev: currentRev, data: cur.data };
+    }
+    const next = normalizeRecords(obj);
+    next.version = STORE_VERSION;
+    next.rev = currentRev + 1;
+    next.savedAt = Date.now();
 
-  snapshot(RECORDS_FILE, 'records');
-  writeJsonAtomic(RECORDS_FILE, next);
-  return { conflict: false, rev: next.rev };
+    snapshot(RECORDS_FILE, 'records');
+    writeJsonAtomic(RECORDS_FILE, next);
+    return { conflict: false, rev: next.rev };
+  };
+  // 无论前一个任务成功或失败都继续，链不断；返回的 promise 由路由 await
+  const p = _saveChain.then(run, run);
+  _saveChain = p.catch(function () { /* 链不断，错误由路由侧处理 */ });
+  return p;
 }
 
 /* ------------------------------------------------------------------ */
@@ -397,7 +462,19 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 
 /**
+ * 上游请求协议 / 主机白名单：
+ *   只允许 http(s) 协议、只允许 *.eastmoney.com 子域。
+ *   防止上游被劫持/中间人篡改时诱导本服务访问内网地址（SSRF）。
+ */
+const ALLOWED_UPSTREAM_PROTOCOLS = ['http:', 'https:'];
+function isAllowedUpstream(hostname) {
+  if (!hostname) return false;
+  return hostname === 'eastmoney.com' || hostname.endsWith('.eastmoney.com');
+}
+
+/**
  * 用 node 原生 https 拉取上游文本，自动跟随 302/301 跳转
+ * 协议与主机白名单在入口与每次重定向前都校验一次
  */
 function fetchText(targetUrl, referer, redirectDepth) {
   redirectDepth = redirectDepth || 0;
@@ -409,6 +486,13 @@ function fetchText(targetUrl, referer, redirectDepth) {
       parsed = new URL(targetUrl);
     } catch (e) {
       return reject(new Error('目标地址非法'));
+    }
+
+    if (ALLOWED_UPSTREAM_PROTOCOLS.indexOf(parsed.protocol) < 0) {
+      return reject(new Error('不允许的上游协议：' + parsed.protocol));
+    }
+    if (!isAllowedUpstream(parsed.hostname)) {
+      return reject(new Error('不允许的上游主机：' + parsed.hostname));
     }
 
     const opts = {
@@ -427,8 +511,19 @@ function fetchText(targetUrl, referer, redirectDepth) {
 
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume();
-        const next = new URL(res.headers.location, parsed).toString();
-        return resolve(fetchText(next, referer, redirectDepth + 1));
+        let nextParsed;
+        try {
+          nextParsed = new URL(res.headers.location, parsed);
+        } catch (e) {
+          return reject(new Error('重定向目标非法'));
+        }
+        if (ALLOWED_UPSTREAM_PROTOCOLS.indexOf(nextParsed.protocol) < 0) {
+          return reject(new Error('不允许的重定向协议：' + nextParsed.protocol));
+        }
+        if (!isAllowedUpstream(nextParsed.hostname)) {
+          return reject(new Error('不允许的重定向主机：' + nextParsed.hostname));
+        }
+        return resolve(fetchText(nextParsed.toString(), referer, redirectDepth + 1));
       }
 
       if (code !== 200) {
@@ -734,7 +829,7 @@ const server = http.createServer(async function (req, res) {
 
       let out;
       try {
-        out = saveRecords(obj);
+        out = await saveRecords(obj);
       } catch (e) {
         console.error('[store] 写入失败：', e.message);
         return sendJson(res, 500, { ok: false, error: '写入本地文件失败：' + e.message });
@@ -824,6 +919,7 @@ const server = http.createServer(async function (req, res) {
     if (pathname === '/api/fund/search') {
       const key = (parsed.query.key || '').trim();
       if (!key) return sendJson(res, 400, { ok: false, error: '请输入基金代码或名称' });
+      if (key.length > 32) return sendJson(res, 400, { ok: false, error: '搜索关键词过长（不超过 32 字符）' });
       const list = await searchFund(key);
       return sendJson(res, 200, { ok: true, data: list });
     }
@@ -884,6 +980,6 @@ server.on('error', function (e) {
   } else {
     console.error('[启动失败]', e.message);
   }
-  // 端口占用不算致命错误，正常退出码，避免触发启动脚本的报错分支
-  process.exit(0);
+  // 端口占用属于启动失败，以非零退出码上抛，让启动脚本能识别
+  process.exit(1);
 });

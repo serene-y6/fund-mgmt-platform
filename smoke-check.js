@@ -1148,6 +1148,8 @@ ok('自动刷新串行且静默（不切当前基金、失败不重试）',
    /loadFundNav\(code,\s*true,\s*true\)/.test(html) && /autoRefreshTried\[code\]\s*=\s*true/.test(html));
 ok('boot() 中调用自动刷新（有缓存与需加载两条路径都覆盖）',
    (html.match(/autoRefreshNav\(\)/g) || []).length >= 3);
+ok('周末回退 dueNavTs 的口径在注释中写清（避免后人误改回「周末一律不拉」）',
+   /非交易日（周末）expectedNavTs\(\) 无结论/.test(html) && /回退到 dueNavTs\(\)/.test(html));
 
 {
   // 真实重放：抽出三个纯函数在沙箱里跑，验证判定边界
@@ -1203,8 +1205,24 @@ ok('boot() 中调用自动刷新（有缓存与需加载两条路径都覆盖）
      JSON.stringify(api.planAutoNavRefresh(fundAt('110022', '2026-09-11'), at('2026-09-14', 21))) === '["110022"]');
   ok('周一上午缓存含上周五 → 认为最新，不拉取',
      api.planAutoNavRefresh(fundAt('110022', '2026-09-11'), at('2026-09-14', 10)).length === 0);
-  ok('周末不拉取（哪怕缓存很旧）',
-     api.planAutoNavRefresh(fundAt('110022', '2026-09-01'), at('2026-09-13', 21)).length === 0);
+  ok('周末缓存已含最近交易日（周五）→ 不拉取，保持安静',
+     api.planAutoNavRefresh(fundAt('110022', '2026-09-11'), at('2026-09-13', 21)).length === 0);
+  ok('周末缓存落后于最近交易日 → 拉取（v2.9：周五净值不必拖到周一）',
+     JSON.stringify(api.planAutoNavRefresh(fundAt('110022', '2026-09-01'), at('2026-09-13', 21))) === '["110022"]');
+  ok('周末缓存停在上周四 → 同样视为落后并拉取',
+     JSON.stringify(api.planAutoNavRefresh(fundAt('110022', '2026-09-10'), at('2026-09-12', 10))) === '["110022"]');
+  ok('QDII / 港股通类周末豁免一个交易日 → 缓存为周四即视为最新，不拉取',
+     api.planAutoNavRefresh(
+       { '006327': { code: '006327', name: '易方达中证海外互联网50ETF联接(QDII)A',
+                     points: [{ ts: dsTs('2026-09-10'), nav: 1 }] } },
+       at('2026-09-13', 21)
+     ).length === 0);
+  ok('QDII / 港股通类周末仍落后（缓存为周三）→ 拉取',
+     api.planAutoNavRefresh(
+       { '006327': { code: '006327', name: '易方达中证海外互联网50ETF联接(QDII)A',
+                     points: [{ ts: dsTs('2026-09-09'), nav: 1 }] } },
+       at('2026-09-13', 21)
+     ).length === 1);
   ok('无净值数据的基金不参与（交给 boot 的静默加载）',
      api.planAutoNavRefresh({ '110022': { code: '110022', points: [] } }, at('2026-09-14', 21)).length === 0);
   ok('入参为空时不报错', api.planAutoNavRefresh(null, at('2026-09-14', 21)).length === 0);
@@ -1827,6 +1845,64 @@ console.log('\n【迭代 v2.12】自定义类别与批量归类');
          return r[0].codes.join(',') === 'X,Y' && r[1].codes.length === 0;
        })());
   }
+}
+
+/* ============================================================
+   29. 迭代 v2.14：页面宽度跟随表格 · 窄屏重排
+   ============================================================ */
+console.log('\n【迭代 v2.14】页面宽度跟随表格 / 窄屏适配');
+
+// 主 .app 规则（取文件中第一段 .app 声明）
+const appCss = (function () {
+  const mm = /\.app\s*\{[\s\S]*?\}/.exec(html);
+  return mm ? mm[0] : '';
+})();
+ok('页面宽度默认 1180px 且可被 --app-w 抬高',
+   /width:\s*var\(--app-w,\s*1180px\)/.test(appCss), appCss);
+ok('.app 宽度上限 100%（任何情况下不超出视口）', /max-width:\s*100%/.test(appCss));
+ok('存在 fitAppWidth（实测后加宽整页）', /function\s+fitAppWidth\s*\(/.test(html));
+ok('存在 nextAppWidth 纯函数（宽度决策可重放）', /function\s+nextAppWidth\s*\(/.test(html));
+ok('fitAppWidth 用 scrollWidth - clientWidth 量欠缺宽度',
+   /\.scrollWidth\s*-\s*\w+\.clientWidth/.test(html));
+ok('refreshAll 末尾调用 fitAppWidth', (calls['refreshAll'] || new Set()).has('fitAppWidth'));
+ok('窗口 resize 后重新适配（防抖 120ms）',
+   /addEventListener\('resize'[\s\S]{0,400}?fitAppWidth/.test(html) &&
+   /setTimeout\(fitAppWidth/.test(html));
+ok('.app 有 id 供 JS 定位', /<div class="app" id="app"/.test(html));
+ok('窄屏断点常量与 CSS 断点一致（CFG.NARROW_MAX = 760）',
+   /NARROW_MAX:\s*760/.test(html) && /@media\s*\(max-width:\s*760px\)/.test(html));
+ok('窄屏在 fitAppWidth 里直接放行（表格已转卡片，不跟表格加宽）',
+   /NARROW_MAX\)\s*return/.test(html));
+ok('隐藏的卡片不参与测量（offsetParent 判定）', /!wrap\.offsetParent/.test(html));
+ok('窄屏页面满宽（覆盖 --app-w）',
+   /@media\s*\(max-width:\s*760px\)[\s\S]*?\.app\s*\{\s*width:\s*100%/.test(html));
+ok('表格容器保留横滑兜底（视口确实放不下时）',
+   /\.table-wrap\s*\{[^}]*overflow-x:\s*auto/.test(html));
+ok('窄屏区间按钮组换行（不再横向溢出）',
+   /@media\s*\(max-width:\s*760px\)[\s\S]*?\.range-group\s*\{[^}]*flex-wrap:\s*wrap/.test(html));
+ok('窄屏超长数值允许断行（不撑破卡片）',
+   /@media\s*\(max-width:\s*760px\)[\s\S]*?\.stat-value\s*\{[^}]*overflow-wrap:\s*anywhere/.test(html));
+
+// 宽度决策纯函数重放
+const nawSrc = extract('nextAppWidth');
+ok('nextAppWidth 可从源码抽出', !!nawSrc);
+let naw = null;
+try {
+  naw = new Function('return ' + (nawSrc || 'function(){return "MISS";}'))();
+} catch (e) { naw = null; }
+if (naw) {
+  ok('表格放得下（欠缺 0）→ 保持默认宽度（返回 0）', naw(1180, 0, 1920) === 0);
+  ok('表格放不下 → 按欠缺量加宽到刚好容纳', naw(1180, 120, 1920) === 1300, 'got ' + naw(1180, 120, 1920));
+  ok('加宽上限 = 视口宽度（不产生整页横向滚动条）', naw(1180, 400, 1400) === 1400);
+  ok('视口比默认宽度还窄时不放大（交给卡片内横滑兜底）', naw(900, 400, 900) === 900);
+  ok('测量不可用（宽度 / 视口为 0）→ 不改宽度',
+     naw(0, 120, 1400) === 0 && naw(1180, 120, 0) === 0);
+  ok('无欠缺 / 负数 / NaN → 不改宽度',
+     naw(1180, -3, 1400) === 0 && naw(1180, NaN, 1400) === 0);
+  ok('加宽单调：欠缺越大页面越宽（不会反而缩小）',
+     naw(1180, 1, 1920) === 1181 && naw(1180, 200, 1920) === 1380);
+} else {
+  ok('nextAppWidth 可执行', false, '抽取失败');
 }
 
 /* ============================================================
