@@ -709,7 +709,7 @@ th.num { text-align: right; }
             <th class="num sortable" data-sort="vsBuy" style="width: 118px; text-align: center;" title="最新净值相对最后一次买入净值的涨跌幅（含分红）；无买入记录时留空">相较于前次买入<span class="sort-arrow" data-arrow="vsBuy"></span></th>
             <th class="num sortable" data-sort="vsSell" style="width: 118px; text-align: center;" title="最新净值相对最后一次卖出净值的涨跌幅（含分红）；无卖出记录时留空">相较于前次卖出<span class="sort-arrow" data-arrow="vsSell"></span></th>
             <th class="num sortable" data-sort="mdd" style="width: 130px; text-align: center;" title="全历史净值相对历史最高点的最深回撤">成立以来最大回撤<span class="sort-arrow" data-arrow="mdd"></span></th>
-            <th class="num" style="width: 92px; text-align: center;" title="最新净值相对历史最高点的回撤；最新净值即历史最高点时为 0">当前回撤</th>
+            <th class="num" style="width: 92px; text-align: center;" title="最新净值相对所选区间内最高点的回撤（随图表区间变化）；最新净值即区间最高点时为 0">当前回撤</th>
             <th class="num" style="width: 92px; text-align: center;" title="过去 10 个交易日内出现顾比均线交叉：金叉 = 短期组均值上穿长期组均值，死叉 = 下穿；两类可并列显示，同类型多次时标 ×N；历史不足 61 个交易日或窗口内无信号时留空">顾比信号</th>
             <th class="num" style="width: 230px; text-align: center;">操作</th>
           </tr>
@@ -2681,8 +2681,9 @@ function fundMetrics(code, now) {
         if (out.mdd === null || v < out.mdd) out.mdd = v;
       }
     }
-    // 当前回撤：最新净值相对历史最高点；最新净值即最高点时为 0
-    if (out.navTs != null && ddMap[out.navTs] !== undefined) out.curDd = ddMap[out.navTs];
+    // 当前回撤：最新净值相对「所选区间」内最高点（随图表区间切换重算）
+    var rangeDd = computeDrawdownMap(sliceByRange(fund.points, state.range));
+    if (out.navTs != null && rangeDd[out.navTs] !== undefined) out.curDd = rangeDd[out.navTs];
     out.gmmaSignal = gmmaRecentCross(fund, GMMA_SIGNAL_WINDOW);
   }
   return out;
@@ -2850,7 +2851,7 @@ function fundRowHtml(code, manual, batching, catId) {
     : '<span class="' + pctClass(m.mdd) + '" style="font-weight:600">' + fmtPct(m.mdd) + '</span>';
   var curDdHtml = m.curDd == null
     ? '<span style="color:var(--text-faint)">—</span>'
-    : '<span class="' + pctClass(m.curDd) + '" style="font-weight:600" title="最新净值相对历史最高点的回撤">' +
+    : '<span class="' + pctClass(m.curDd) + '" style="font-weight:600" title="最新净值相对所选区间内最高点的回撤">' +
       fmtPct(m.curDd) + '</span>';
 
   // 顾比信号：最近 GMMA_SIGNAL_WINDOW 个交易日内的金叉（红▲）/ 死叉（绿▼）；
@@ -3697,14 +3698,103 @@ function renderDrawdownChart() {
   parts.push('<circle cx="' + X(tsMax).toFixed(1) + '" cy="' + Y(ddArr[ddArr.length - 1]).toFixed(1) +
              '" r="3.5" fill="#26c281" stroke="#0f1116" stroke-width="2"/>');
 
+  // 悬停十字准线（位置由鼠标事件更新）
+  parts.push('<g id="ddXhair" style="display:none" pointer-events="none">' +
+             '<line id="ddXhairLine" x1="0" x2="0" y1="' + padT + '" y2="' + (H - padB) +
+             '" stroke="#26c281" stroke-width="1" stroke-dasharray="4 4" opacity="0.65"/>' +
+             '<circle id="ddXhairDot" r="4" fill="#12151d" stroke="#26c281" stroke-width="2"/></g>');
+
   svg.innerHTML = parts.join('');
   wrap.classList.remove('hidden');
 
+  // 悬停所需的几何与数据（日期 / 净值 / 期间最高 / 回撤）
+  svg.__ddCtx = {
+    W: W, H: H, padL: padL, padR: padR, padT: padT, padB: padB,
+    plotW: plotW, plotH: plotH, tsMin: tsMin, tsMax: tsMax,
+    yMin: yMin, yMax: yMax, points: points, dd: ddArr,
+    rangeName: rangeLabel(state.range)
+  };
+  ensureDdHover(svg);
+
   if (cap) {
     cap.innerHTML = '<span>回撤 · 相对「' + escapeHtml(rangeLabel(state.range)) +
-      '」内最高点（创新高为 0）</span><span>当前 <b class="' + pctClass(ddArr[ddArr.length - 1]) + '">' +
+      '」内最高点（创新高为 0）· 悬停查看每日回撤</span><span>当前 <b class="' + pctClass(ddArr[ddArr.length - 1]) + '">' +
       fmtPct(ddArr[ddArr.length - 1]) + '</b></span>';
   }
+}
+
+/** 回撤图悬停：十字准线 + 浮层（日期 / 单位净值 / 区间内最高 / 该日回撤） */
+function ensureDdHover(svg) {
+  if (svg.__ddHoverInit) return;
+  svg.__ddHoverInit = true;
+
+  function nearestIdx(c, ts) {
+    var pts = c.points;
+    var lo = 0, hi = pts.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (pts[mid].ts < ts) lo = mid + 1; else hi = mid;
+    }
+    if (lo > 0 && Math.abs(pts[lo - 1].ts - ts) < Math.abs(pts[lo].ts - ts)) return lo - 1;
+    return lo;
+  }
+
+  function hide() {
+    var g = svg.querySelector('#ddXhair');
+    if (g) g.style.display = 'none';
+    hidePopup();
+  }
+
+  function onMove(clientX, clientY) {
+    var c = svg.__ddCtx;
+    if (!c) return;
+    var rect = svg.getBoundingClientRect();
+    if (!rect || !rect.width) return;
+    var vx = (clientX - rect.left) / rect.width * c.W;
+    if (vx < c.padL - 4 || vx > c.W - c.padR + 4) { hide(); return; }
+
+    var ts = c.tsMin + ((vx - c.padL) / c.plotW) * (c.tsMax - c.tsMin);
+    if (ts < c.tsMin) ts = c.tsMin;
+    if (ts > c.tsMax) ts = c.tsMax;
+    var idx = nearestIdx(c, ts);
+    var pt = c.points[idx];
+    if (!pt) return;
+    var dd = c.dd[idx] || 0;
+
+    var x = c.padL + ((pt.ts - c.tsMin) / (c.tsMax - c.tsMin)) * c.plotW;
+    var y = c.padT + (1 - (dd - c.yMin) / (c.yMax - c.yMin)) * c.plotH;
+    var g = svg.querySelector('#ddXhair');
+    if (g) {
+      g.style.display = '';
+      var line = svg.querySelector('#ddXhairLine');
+      var dot = svg.querySelector('#ddXhairDot');
+      if (line) { line.setAttribute('x1', x.toFixed(1)); line.setAttribute('x2', x.toFixed(1)); }
+      if (dot) { dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1)); }
+    }
+
+    // 该日之前的区间最高净值：由回撤反推（回撤 = (净值 − 最高) ÷ 最高）
+    var peak = dd > -100 ? pt.nav / (1 + dd / 100) : null;
+    var html = '<div style="font-weight:650;margin-bottom:5px;font-size:13px">回撤</div>' +
+      '<div class="popup-row"><span class="popup-key">日期</span><span class="popup-val">' +
+        escapeHtml(toDateStr(pt.ts)) + '</span></div>' +
+      '<div class="popup-row"><span class="popup-key">单位净值</span><span class="popup-val">' + fmt(pt.nav, 4) + '</span></div>' +
+      '<div class="popup-row"><span class="popup-key">区间内最高</span><span class="popup-val">' +
+        (peak == null ? '—' : fmt(peak, 4)) + '</span></div>' +
+      '<div class="popup-row" style="margin-top:5px;padding-top:5px;border-top:1px solid #2a3040">' +
+        '<span class="popup-key">该日回撤</span><span class="popup-val ' + pctClass(dd) + '">' + fmtPct(dd) + '</span></div>';
+    showPopup(html, clientX, clientY);
+  }
+
+  svg.addEventListener('mousemove', function (e) { onMove(e.clientX, e.clientY); }, false);
+  svg.addEventListener('mouseleave', hide, false);
+  svg.addEventListener('touchstart', function (e) {
+    var t = e.touches && e.touches[0];
+    if (t) onMove(t.clientX, t.clientY);
+  }, { passive: true });
+  svg.addEventListener('touchmove', function (e) {
+    var t = e.touches && e.touches[0];
+    if (t) onMove(t.clientX, t.clientY);
+  }, { passive: true });
 }
 
 /* ---------- 5.5 数据概览 ---------- */
@@ -5316,7 +5406,9 @@ function bindEvents() {
       for (var i = 0; i < btns.length; i++) {
         btns[i].classList.toggle('active', btns[i].getAttribute('data-range') === r);
       }
-      renderChart();  // 只刷新图表，属同层独立渲染，不触发其他渲染函数
+      renderChart();  // 图表属同层独立渲染：净值图与回撤图各自刷新，不互调
+      renderDrawdownChart();
+      renderFundTable();  // 「当前回撤」列按所选区间重算
     });
   }
 

@@ -1324,8 +1324,9 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
     'function dateStrToTs(s){var p=String(s).split("-");var d=new Date(+p[0],+p[1]-1,+p[2]);return d.getTime();}\n' +
     'function enrichRecords(){return [];}\n' +
     'function latestVsLastAction(){return { vsBuy: null, vsSell: null, buyDate: null, sellDate: null };}\n' +
-    'function computeDrawdownMap(){return {};}\n' +
     'function gmmaRecentCross(){return null;}\n' +
+    (extract('computeDrawdownMap') || 'function computeDrawdownMap(){return {};}') + '\n' +
+    (extract('sliceByRange') || 'function sliceByRange(p){return p;}') + '\n' +
     (extract('isTradingDayTs') || '') + '\n' +
     (extract('prevTradingDayTs') || '') + '\n' +
     (extract('expectedNavTs') || '') + '\n' +
@@ -1367,6 +1368,20 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
     ok('净值点为空 → navDate 空串、navTs null（渲染为 —）',
        mEmpty.navDate === '' && mEmpty.navTs === null);
 
+    // 当前回撤随所选区间重算；最大回撤始终取全历史
+    const mkPt = (daysAgo, navV) => ({ ts: Date.now() - daysAgo * 86400000, nav: navV, daily: 0, ac: navV });
+    const curPts = [mkPt(60, 1.2), mkPt(10, 1.1), mkPt(1, 1.0)];
+    fm.setState({ range: '30', funds: { A: { code: 'A', name: 'A', points: curPts } }, records: [] });
+    const mCur30 = fm.fundMetrics('A');
+    ok('「当前回撤」按所选区间算（近1月：1.1 → 1.0 = -9.09%）',
+       Math.abs(mCur30.curDd + 9.0909) < 0.01, 'got ' + mCur30.curDd);
+    fm.setState({ range: 'all', funds: { A: { code: 'A', name: 'A', points: curPts } }, records: [] });
+    const mCurAll = fm.fundMetrics('A');
+    ok('切到「全部」后重算（1.2 → 1.0 = -16.67%）',
+       Math.abs(mCurAll.curDd + 16.6667) < 0.01, 'got ' + mCurAll.curDd);
+    ok('成立以来最大回撤不随区间变化',
+       Math.abs(mCur30.mdd + 16.6667) < 0.01 && Math.abs(mCurAll.mdd + 16.6667) < 0.01,
+       'mdd=' + mCur30.mdd + ' / ' + mCurAll.mdd);
     fm.setState({ funds: {}, records: [{ code: '110022', type: 'sell', date: '2026-09-01', amount: 500 }] });
     const mNoFund = fm.fundMetrics('110022');
     ok('未加载净值的基金 → navDate 空串、navTs null 且不崩溃',
@@ -1482,6 +1497,7 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
     'function enrichRecords(){return [];}\n' +
     'function latestVsLastAction(){return { vsBuy: null, vsSell: null, buyDate: null, sellDate: null };}\n' +
     'function computeDrawdownMap(){return {};}\n' +
+    'function sliceByRange(p){return p;}\n' +
     'function gmmaRecentCross(){return null;}\n' +
     (extract('isTradingDayTs') || '') + '\n' +
     (extract('prevTradingDayTs') || '') + '\n' +
@@ -2036,9 +2052,15 @@ console.log('\n【迭代 v2.15】回撤图 / 当前回撤列 / 纵轴涨跌幅 /
   /* ---- 表格「当前回撤」列 ---- */
   ok('表头含「当前回撤」列', />当前回撤<\/th>/.test(html));
   ok('行含「当前回撤」单元格', /data-label="当前回撤"/.test(html));
-  ok('fundMetrics 输出 curDd（最新净值相对历史最高点）',
-     /out\.curDd = ddMap\[out\.navTs\]/.test(html));
+  ok('fundMetrics 输出 curDd（最新净值相对所选区间最高点）',
+     /var rangeDd = computeDrawdownMap\(sliceByRange\(fund\.points, state\.range\)\);/.test(html) &&
+     /out\.curDd = rangeDd\[out\.navTs\]/.test(html));
   ok('当前回撤不参与表头排序', !/data-sort="curDd"/.test(html));
+  ok('切换区间时回撤图与表格当前回撤同步重算',
+     /renderChart\(\);[^\n]*\n\s*renderDrawdownChart\(\);[^\n]*\n\s*renderFundTable\(\);/.test(html));
+  ok('回撤图带悬停十字准线（ddXhair + ensureDdHover）',
+     /function\s+ensureDdHover\s*\(/.test(html) && /id="ddXhair"/.test(html) &&
+     /svg\.__ddCtx = \{/.test(html));
 
   /* ---- 文案精简 ---- */
   ok('图例口径说明已精简（不再写「份额按单位净值折算」）', !/份额按单位净值折算/.test(html));

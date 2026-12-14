@@ -514,7 +514,7 @@ function wait(ms) {
           !!ddCap && ddCap.textContent.indexOf('回撤') >= 0 && ddCap.textContent.indexOf('当前') >= 0,
           ddCap ? ddCap.textContent : 'missing');
 
-    // 当前回撤 = 最新净值相对全历史最高点
+    // 当前回撤 = 最新净值相对所选区间（默认「全部」）内最高点
     const pts = (navRef.funds['110022'] && navRef.funds['110022'].points) || [];
     if (pts.length) {
       let mx = -Infinity;
@@ -523,9 +523,62 @@ function wait(ms) {
       const expect = ((last - mx) / mx) * 100;
       const cell = doc.querySelector('#fundBody [data-label="当前回撤"]');
       const got = cell ? parseFloat(cell.textContent) : NaN;
-      check('「当前回撤」= 最新净值相对历史最高点',
+      check('「当前回撤」= 最新净值相对区间内最高点',
             !!cell && Math.abs(got - expect) < 0.02, 'cell=' + (cell ? cell.textContent : 'missing') +
             ' expect=' + expect.toFixed(2));
+    }
+
+    // ---- 回撤图悬停：十字准线 + 浮层 ----
+    {
+      const dd = doc.getElementById('ddSvg');
+      const pop = doc.getElementById('popup');
+      dd.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 150, right: 900, bottom: 150 });
+      dd.dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true, clientX: 450, clientY: 75 }));
+      await wait(80);
+      check('回撤图悬停显示浮层', !!pop && (pop.getAttribute('class') || '').indexOf('show') >= 0,
+            pop ? pop.getAttribute('class') : 'null');
+      const h = pop ? pop.textContent : '';
+      check('浮层含日期 / 单位净值 / 区间内最高 / 该日回撤',
+            h.indexOf('日期') >= 0 && h.indexOf('单位净值') >= 0 &&
+            h.indexOf('区间内最高') >= 0 && h.indexOf('该日回撤') >= 0, h.slice(0, 120));
+      check('浮层回撤为负值百分比', /-\d+\.\d+%/.test(h), h.slice(-40));
+      check('回撤图十字准线已显示',
+            !!dd.querySelector('#ddXhair') && dd.querySelector('#ddXhair').style.display !== 'none');
+      dd.dispatchEvent(new window.MouseEvent('mouseleave', { bubbles: true }));
+      await wait(50);
+      check('移出回撤图后浮层隐藏',
+            (pop.getAttribute('class') || '').indexOf('show') < 0, pop.getAttribute('class'));
+    }
+
+    // ---- 切换区间：回撤图说明与表格「当前回撤」同步重算 ----
+    {
+      const r1y = doc.querySelector('.range-btn[data-range="365"]');
+      r1y.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(200);
+      const cap = doc.getElementById('ddCap');
+      check('切换区间后回撤图说明跟随区间',
+            !!cap && cap.textContent.indexOf('近1年') >= 0, cap ? cap.textContent : 'null');
+
+      const cutoff = Date.now() - 365 * 86400000;
+      let inR = pts.filter((p) => p.ts >= cutoff);
+      if (inR.length < 2) inR = pts.slice(-2);
+      let mx2 = -Infinity;
+      for (let i = 0; i < inR.length; i++) if (inR[i].nav > mx2) mx2 = inR[i].nav;
+      const exp2 = ((inR[inR.length - 1].nav - mx2) / mx2) * 100;
+      const cell2 = doc.querySelector('#fundBody [data-label="当前回撤"]');
+      check('「当前回撤」随区间重算（近1年）',
+            !!cell2 && Math.abs(parseFloat(cell2.textContent) - exp2) < 0.05,
+            'cell=' + (cell2 ? cell2.textContent : 'missing') + ' expect=' + exp2.toFixed(2));
+
+      const ddLine = doc.querySelector('#ddSvg path[data-role="dd-line"]');
+      check('切换区间后回撤曲线已重绘（区间点数一致）',
+            !!ddLine && (ddLine.getAttribute('d').match(/[ML]/g) || []).length === inR.length,
+            'pts=' + (ddLine ? (ddLine.getAttribute('d').match(/[ML]/g) || []).length : 0) +
+            ' expect=' + inR.length);
+
+      // 复原，避免影响后续断言
+      doc.querySelector('.range-btn[data-range="all"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(200);
     }
   }
 
