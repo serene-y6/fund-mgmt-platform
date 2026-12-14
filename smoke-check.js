@@ -118,7 +118,7 @@ ok('渲染函数之间无互调', renderCrossCall.length === 0,
 // refreshAll 存在且调用全部渲染函数
 ok('存在统一刷新入口 refreshAll', /function\s+refreshAll\s*\(/.test(html));
 const refreshBody = calls['refreshAll'] || new Set();
-const expectedRenders = ['renderSyncBadge', 'renderTodayZone', 'renderFundTable', 'renderFundMeta', 'renderChart', 'renderStats', 'renderRecords'];
+const expectedRenders = ['renderSyncBadge', 'renderTodayZone', 'renderFundTable', 'renderFundMeta', 'renderChart', 'renderDrawdownChart', 'renderStats', 'renderRecords'];
 const missing = expectedRenders.filter(r => !refreshBody.has(r));
 ok('refreshAll 覆盖全部渲染函数', missing.length === 0,
    missing.length ? '缺少: ' + missing.join(', ') : '');
@@ -1275,7 +1275,7 @@ ok('待办区不再按「当前基金是否有记录」分支', !/var hasRec = s
 ok('记录表自身空态文案保留（在上方添加第一笔，与待办区无关）',
    /还没有买卖记录，在上方添加第一笔/.test(html));
 ok('无待办且已选基金时显示「一切正常」',
-   /\} else \{\s*items\.push\(\{\s*level: 'ok',\s*text: '一切正常，没有需要处理的异常'/.test(html));
+   /\} else \{\s*items\.push\(\{\s*level: 'ok',\s*text: '一切正常'/.test(html));
 
 /* ============================================================
    26. 迭代 v2.9：我的基金表格新增「净值日期」列
@@ -1300,8 +1300,8 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
      /if \(!m\.navDate\) \{\s*navDateHtml = '<span style="color:var\(--text-faint\)">—<\/span>';/.test(html));
   ok('净值日期用等宽数字，避免列内跳动', /font-variant-numeric:tabular-nums/.test(html));
   ok('悬停给出「净值数据截至 …」说明', /'净值数据截至 ' \+ m\.navDate/.test(html));
-  ok('列头与初始占位行列数一致（各 ' + thCount + ' 列）',
-     thCount === 9 && staticTdCount === 9, 'th=' + thCount + ' td=' + staticTdCount);
+  ok('表头 10 列，且表体不再残留静态占位行（全部由 JS 渲染）',
+     thCount === 10 && staticTdCount === 0, 'th=' + thCount + ' td=' + staticTdCount);
   ok('净值日期由 fundMetrics 给出（latestPoint + toDateStr）',
      /out\.navTs = latest \? latest\.ts : null/.test(html) &&
      /out\.navDate = latest \? toDateStr\(latest\.ts\) : ''/.test(html));
@@ -1611,8 +1611,8 @@ console.log('\n【迭代 v2.12】自定义类别与批量归类');
   ok('分组标题行 / 空组占位行都可作为拖拽放置目标',
      /class="cat-row' \+ \(collapsed/.test(html) && /data-cat="' \+ escapeHtml\(grp\.id\)/.test(html) &&
      /'<tr class="cat-empty" data-cat="' \+ escapeHtml\(grp\.id\) \+ '">'/.test(html));
-  ok('分组行 colspan=9 与 9 列表头一致（不破版）',
-     (html.match(/<td colspan="9" data-label="">/g) || []).length >= 2);
+  ok('分组行 colspan=10 与 10 列表头一致（不破版）',
+     (html.match(/<td colspan="10" data-label="">/g) || []).length >= 2);
   ok('标题行带改名 / 删除按钮（data-act=cat-rename / cat-del）',
      /data-act="cat-rename"/.test(html) && /data-act="cat-del"/.test(html));
   ok('批量模式下拖拽列换成勾选列（pick-col + data-fpick）',
@@ -1699,8 +1699,8 @@ console.log('\n【迭代 v2.12】自定义类别与批量归类');
   ok('标题行可点击态：cursor pointer + 悬停高亮',
      /\.funds tr\.cat-row \{ cursor: pointer; \}/.test(html) &&
      /\.funds tr\.cat-row:hover > td \{ background: var\(--card-hover\); \}/.test(html));
-  ok('提示文案说明「点标题行可展开 / 收起」',
-     /点标题行可展开 \/ 收起/.test(html));
+  ok('提示文案说明「点标题行收起」',
+     /点标题行收起/.test(html));
 }
 
 {
@@ -1999,6 +1999,79 @@ if (f10Box) {
      /isAllowedUpstream/.test(serverSrc) && /\.eastmoney\.com/.test(serverSrc));
   ok('f10 失败不影响主数据（try/catch 包裹兜底）',
      /\[\s*nav\]\s*f10\s*补齐失败/.test(serverSrc));
+}
+
+/* ============================================================
+   迭代 v2.15：回撤图 · 表格「当前回撤」列 · 净值图纵轴改涨跌幅 · 文案精简
+   ============================================================ */
+console.log('\n【迭代 v2.15】回撤图 / 当前回撤列 / 纵轴涨跌幅 / 文案精简');
+
+{
+  /* ---- 回撤图 ---- */
+  ok('页面存在回撤图容器（ddWrap / ddSvg / ddCap）',
+     /id="ddWrap"/.test(html) && /id="ddSvg"/.test(html) && /id="ddCap"/.test(html));
+  ok('回撤图位于净值图之后、图例之前（净值走势图下方）',
+     html.indexOf('id="chartSvg"') < html.indexOf('id="ddSvg"') &&
+     html.indexOf('id="ddSvg"') < html.indexOf('id="chartLegend"'));
+  ok('存在 renderDrawdownChart 且接入 refreshAll',
+     /function\s+renderDrawdownChart\s*\(/.test(html) && /renderDrawdownChart\(\);/.test(html));
+  ok('回撤图与净值图共用同一区间切片（sliceByRange + state.range）',
+     /var points = fund && fund\.points \? sliceByRange\(fund\.points, state\.range\) : \[\];/.test(html));
+  ok('回撤图复用 computeDrawdownMap（区间内创新高 → 0）',
+     /var ddMap = computeDrawdownMap\(points\);/.test(html));
+  ok('回撤图纵轴顶格为 0%（yMax = 0）', /var yMin = ddMin \* 1\.08, yMax = 0;/.test(html));
+  ok('回撤图左右留白与净值图一致（横轴对齐）',
+     /var padL = 62, padR = 26, padT = 12, padB = 14;/.test(html));
+  ok('无数据时隐藏回撤图', /wrap\.classList\.add\('hidden'\);\s*svg\.innerHTML = '';/.test(html));
+
+  /* ---- 净值图纵轴：相对区间首点的涨跌幅 ---- */
+  ok('存在 pctFromBase / fmtAxisPct 纯函数',
+     /function\s+pctFromBase\s*\(/.test(html) && /function\s+fmtAxisPct\s*\(/.test(html));
+  ok('净值图纵轴刻度改为涨跌幅百分比',
+     /fmtAxisPct\(pctFromBase\(v, baseNav\)\)/.test(html) && /var baseNav = points\[0\]\.nav;/.test(html));
+  ok('净值图绘制 0% 基准线（区间首日）', /stroke-dasharray="4 4" opacity="0\.7"/.test(html));
+  ok('悬停仍按净值定位（navMin / navMax 口径不变）',
+     /navMin: navMin, navMax: navMax,/.test(html));
+
+  /* ---- 表格「当前回撤」列 ---- */
+  ok('表头含「当前回撤」列', />当前回撤<\/th>/.test(html));
+  ok('行含「当前回撤」单元格', /data-label="当前回撤"/.test(html));
+  ok('fundMetrics 输出 curDd（最新净值相对历史最高点）',
+     /out\.curDd = ddMap\[out\.navTs\]/.test(html));
+  ok('当前回撤不参与表头排序', !/data-sort="curDd"/.test(html));
+
+  /* ---- 文案精简 ---- */
+  ok('图例口径说明已精简（不再写「份额按单位净值折算」）', !/份额按单位净值折算/.test(html));
+  ok('顾比建议免责说明已精简', /仅供参考，不构成投资建议。/.test(html) &&
+     !/建议由顾比均线形态规则推导/.test(html));
+  ok('页面不再残留静态示例行（fundBody / recBody / statGrid / todayZone 均为空容器）',
+     /<tbody id="fundBody"><\/tbody>/.test(html) && /<tbody id="recBody"><\/tbody>/.test(html) &&
+     /id="statGrid"><\/div>/.test(html) && /<div id="todayZone"><\/div>/.test(html));
+  ok('已移除品牌副标题', !/class="brand-sub"/.test(html));
+
+  /* ---- 纯函数重放 ---- */
+  const src2 = [extract('pctFromBase'), extract('fmtAxisPct'), extract('computeDrawdownMap')]
+    .filter(Boolean).join('\n');
+  if (src2) {
+    const box2 = {};
+    new Function('box', src2 + '\nbox.pctFromBase = pctFromBase; box.fmtAxisPct = fmtAxisPct; ' +
+                        'box.computeDrawdownMap = computeDrawdownMap;')(box2);
+    ok('pctFromBase：基准 1.0、净值 1.2 → +20%',
+       Math.abs(box2.pctFromBase(1.2, 1.0) - 20) < 1e-9, 'got ' + box2.pctFromBase(1.2, 1.0));
+    ok('pctFromBase：基准非法返回 null',
+       box2.pctFromBase(1.2, 0) === null && box2.pctFromBase(null, 1) === null);
+    ok('fmtAxisPct：带符号、1 位小数',
+       box2.fmtAxisPct(12.34) === '+12.3%' && box2.fmtAxisPct(-5) === '-5.0%' &&
+       box2.fmtAxisPct(0) === '0.0%', box2.fmtAxisPct(12.34) + ' / ' + box2.fmtAxisPct(-5));
+    const dd = box2.computeDrawdownMap([
+      { ts: 1, nav: 1.0 }, { ts: 2, nav: 1.2 }, { ts: 3, nav: 0.9 }, { ts: 4, nav: 1.3 }
+    ]);
+    ok('回撤序列：创新高与持平高点均为 0',
+       dd[1] === 0 && dd[2] === 0 && dd[4] === 0, JSON.stringify(dd));
+    ok('回撤序列：0.9 相对 1.2 = -25%', Math.abs(dd[3] + 25) < 1e-9, 'got ' + dd[3]);
+  } else {
+    ok('抽出 pctFromBase / fmtAxisPct / computeDrawdownMap', false, 'extract 失败');
+  }
 }
 
 /* ============================================================

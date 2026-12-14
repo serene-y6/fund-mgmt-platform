@@ -260,7 +260,11 @@ function wait(ms) {
             !/落后于最近应公布的交易日/.test(navDateSpan ? navDateSpan.getAttribute('title') || '' : 'ok'),
             navDateSpan ? navDateSpan.getAttribute('title') : 'ok');
     }
-    check('列数已扩展为 9 列（新增净值日期列）', cells.length === 9, 'cells=' + cells.length);
+    check('列数已扩展为 10 列（净值日期 + 当前回撤）', cells.length === 10, 'cells=' + cells.length);
+    const curDdCell = fundRows.length ? fundRows[0].querySelector('[data-label="当前回撤"]') : null;
+    check('行含「当前回撤」单元格且为百分比',
+          !!curDdCell && /[-+]?\d+(\.\d+)?%/.test(curDdCell.textContent),
+          curDdCell ? curDdCell.textContent : 'missing');
   }
   check('启动自动升级标记已写入净值缓存',
         !!(navRef.funds['110022'] && navRef.funds['110022'].full === true),
@@ -481,10 +485,48 @@ function wait(ms) {
     check('图例含「较前次买入 / 较前次卖出」读数',
           legend && legend.textContent.indexOf('较前次买入') >= 0 && legend.textContent.indexOf('较前次卖出') >= 0,
           legend ? legend.textContent.slice(-160) : 'null');
-    check('图例标注「无上次记录时基准取所选区间首个交易日」',
-          legend && legend.textContent.indexOf('首个交易日') >= 0);
+    check('图例标注「无上次记录时基准取所选区间首日」',
+          legend && legend.textContent.indexOf('首日') >= 0);
     check('图例标注了当前区间名（近X月/年 或 成立以来）',
           legend && /近\d+[月年]|成立以来/.test(legend.textContent));
+  }
+
+  /* ---- v2.15：净值图纵轴改涨跌幅 + 回撤图 ---- */
+  {
+    const yTicks = Array.from(doc.querySelectorAll('#chartSvg text[x="53"]'))
+      .map((t) => t.textContent);
+    check('净值图纵轴刻度为涨跌幅百分比',
+          yTicks.length >= 6 && yTicks.every((s) => /^[+-]?\d+\.\d%$/.test(s)),
+          yTicks.slice(0, 8).join(','));
+
+    const ddWrap = doc.getElementById('ddWrap');
+    const ddSvg = doc.getElementById('ddSvg');
+    const ddCap = doc.getElementById('ddCap');
+    check('回撤图已显示（未隐藏）',
+          !!ddWrap && (ddWrap.getAttribute('class') || '').indexOf('hidden') < 0,
+          ddWrap ? ddWrap.getAttribute('class') : 'missing');
+    check('回撤曲线已绘制', !!ddSvg && !!ddSvg.querySelector('path[data-role="dd-line"]'));
+    const ddTicks = ddSvg ? Array.from(ddSvg.querySelectorAll('text')).map((t) => t.textContent) : [];
+    check('回撤图纵轴刻度为百分比且顶格为 0%',
+          ddTicks.length >= 4 && ddTicks.every((s) => /^-?\d+\.\d%$/.test(s)) &&
+          ddTicks.indexOf('0.0%') >= 0, ddTicks.join(','));
+    check('回撤图说明含「回撤」与「当前」读数',
+          !!ddCap && ddCap.textContent.indexOf('回撤') >= 0 && ddCap.textContent.indexOf('当前') >= 0,
+          ddCap ? ddCap.textContent : 'missing');
+
+    // 当前回撤 = 最新净值相对全历史最高点
+    const pts = (navRef.funds['110022'] && navRef.funds['110022'].points) || [];
+    if (pts.length) {
+      let mx = -Infinity;
+      for (let i = 0; i < pts.length; i++) if (pts[i].nav > mx) mx = pts[i].nav;
+      const last = pts[pts.length - 1].nav;
+      const expect = ((last - mx) / mx) * 100;
+      const cell = doc.querySelector('#fundBody [data-label="当前回撤"]');
+      const got = cell ? parseFloat(cell.textContent) : NaN;
+      check('「当前回撤」= 最新净值相对历史最高点',
+            !!cell && Math.abs(got - expect) < 0.02, 'cell=' + (cell ? cell.textContent : 'missing') +
+            ' expect=' + expect.toFixed(2));
+    }
   }
 
   /* ---- 顾比均线（默认模式）：建议面板 + 组带 ---- */
@@ -633,11 +675,14 @@ function wait(ms) {
     check('新记录行带买入类型徽章', allRowsText.indexOf('买入') >= 0);
     check('新记录行含涨跌幅标注', /[-+]?\d+(\.\d+)?%/.test(allRowsText) || /基准/.test(allRowsText));
 
-    // 倒序校验：第一行应为日期最大那条（09-02 示例数据）
+    // 倒序校验：第一行应为全部记录中日期最大那条
     const firstRow = doc.querySelector('#recBody tr');
     const firstDate = firstRow ? (firstRow.querySelector('td') || {}).textContent : '';
-    check('表格倒序（首行为最新日期）', /^2026-09-/.test(String(firstDate).trim()),
-          'firstDate=' + firstDate);
+    const allDates = Array.from(doc.querySelectorAll('#recBody tr td:first-child'))
+      .map((td) => String(td.textContent).trim()).filter(Boolean).sort();
+    const maxDate = allDates.length ? allDates[allDates.length - 1] : '';
+    check('表格倒序（首行为最新日期）', String(firstDate).trim() === maxDate && !!maxDate,
+          'firstDate=' + firstDate + ' max=' + maxDate);
   } else {
     check('表单元素齐全', false, 'missing inputs');
   }

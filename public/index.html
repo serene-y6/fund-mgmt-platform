@@ -343,6 +343,14 @@ th.sortable:hover { color: var(--text); }
 .chart-wrap { position: relative; width: 100%; }
 .chart-svg { display: block; width: 100%; height: auto; overflow: visible; }
 
+/* 回撤图：紧贴净值图下方，共用同一条时间轴 */
+.dd-wrap { margin-top: 6px; }
+.dd-cap {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: 12px; color: var(--text-faint); margin-bottom: 2px;
+}
+.dd-cap b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
 .chart-toolbar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin-bottom: 4px;
@@ -625,7 +633,6 @@ th.num { text-align: right; }
       </div>
       <div>
         <div class="brand-title" style="font-size: 18px;">基金买入工作台</div>
-        <div class="brand-sub">记录买入点 · 看清每次加仓的相对涨跌</div>
       </div>
     </div>
     <div class="topbar-right">
@@ -650,7 +657,7 @@ th.num { text-align: right; }
   </div>
 
   <!-- ============ 今天要处理 ============ -->
-  <div id="todayZone"><div style="margin-bottom:16px"><div class="tip tip-info"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#26c281" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="8.5 12.5 11 15 15.5 9.5"></polyline></svg><span style="flex:1 1 auto">一切正常，没有需要处理的异常</span></div></div></div>
+  <div id="todayZone"></div>
 
   <!-- ============ 我的基金（表格：切换/置顶/排序/删除） ============ -->
   <div class="card" id="fundListCard">
@@ -664,7 +671,7 @@ th.num { text-align: right; }
         <span style="font-size:13px;font-weight:400;color:var(--text-faint)" id="fundListCount">共 1 只</span>
       </div>
       <div class="card-tools">
-        <span style="font-size:12.5px;color:var(--text-faint)" id="fundSortHint">拖拽 ⋮ 调整顺序 · 点击表头按数值排序</span>
+        <span style="font-size:12.5px;color:var(--text-faint)" id="fundSortHint">拖拽排序 · 点表头排序</span>
         <button class="btn btn-sm btn-ghost hidden" id="btnFundCatToggleAll" title="一键收起 / 展开所有类别分组">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
           <span id="fundCatToggleAllLabel">全部收起</span>
@@ -698,15 +705,16 @@ th.num { text-align: right; }
             <th class="drag-col" style="width:34px"></th>
             <th>基金</th>
             <th class="num" style="width: 64px; text-align: center;">笔数</th>
-            <th class="num" style="width: 108px; text-align: center;" title="该基金净值数据更新到的最后一个交易日（最新净值日）；未加载净值时留空。标橙色 = 落后于最近应公布的交易日（交易日 19:00 后即以当天为基准；QDII / 港股通类豁免一个交易日），可点「更新」重新拉取。右侧各列指标均以此日净值为「最新」">净值日期</th>
+            <th class="num" style="width: 108px; text-align: center;" title="该基金净值数据更新到的最后一个交易日；未加载净值时留空。标橙色 = 落后于最近应公布的交易日（交易日 19:00 后即以当天为基准），可点「更新」重新拉取">净值日期</th>
             <th class="num sortable" data-sort="vsBuy" style="width: 118px; text-align: center;" title="最新净值相对最后一次买入净值的涨跌幅（含分红）；无买入记录时留空">相较于前次买入<span class="sort-arrow" data-arrow="vsBuy"></span></th>
             <th class="num sortable" data-sort="vsSell" style="width: 118px; text-align: center;" title="最新净值相对最后一次卖出净值的涨跌幅（含分红）；无卖出记录时留空">相较于前次卖出<span class="sort-arrow" data-arrow="vsSell"></span></th>
-            <th class="num sortable" data-sort="mdd" style="width: 130px; text-align: center;">成立以来最大回撤<span class="sort-arrow" data-arrow="mdd"></span></th>
+            <th class="num sortable" data-sort="mdd" style="width: 130px; text-align: center;" title="全历史净值相对历史最高点的最深回撤">成立以来最大回撤<span class="sort-arrow" data-arrow="mdd"></span></th>
+            <th class="num" style="width: 92px; text-align: center;" title="最新净值相对历史最高点的回撤；最新净值即历史最高点时为 0">当前回撤</th>
             <th class="num" style="width: 92px; text-align: center;" title="过去 10 个交易日内出现顾比均线交叉：金叉 = 短期组均值上穿长期组均值，死叉 = 下穿；两类可并列显示，同类型多次时标 ×N；历史不足 61 个交易日或窗口内无信号时留空">顾比信号</th>
             <th class="num" style="width: 230px; text-align: center;">操作</th>
           </tr>
         </thead>
-        <tbody id="fundBody"><tr data-code="110022" class="current " draggable="true"><td class="drag-col" data-label=""><span class="drag-handle" title="拖拽排序"><svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor"><circle cx="3" cy="2" r="1.4"></circle><circle cx="9" cy="2" r="1.4"></circle><circle cx="3" cy="7" r="1.4"></circle><circle cx="9" cy="7" r="1.4"></circle><circle cx="3" cy="12" r="1.4"></circle><circle cx="9" cy="12" r="1.4"></circle></svg></span></td><td data-label="基金"><span class="f-name" data-act="switch" title="切换到该基金">易方达消费行业股票</span><span class="f-code">110022</span></td><td data-label="笔数" class="num">4</td><td data-label="净值日期" class="num"><span style="color:var(--text-faint)">—</span></td><td data-label="相较于前次买入" class="num"><span style="color:var(--text-faint)">—</span></td><td data-label="相较于前次卖出" class="num"><span style="color:var(--text-faint)">—</span></td><td data-label="最大回撤" class="num"><span style="color:var(--text-faint)">—</span></td><td data-label="顾比信号" class="num"><span style="color:var(--text-faint)">—</span></td><td data-label="操作" class="num"><div class="rec-actions"><button class="btn btn-sm btn-ghost" data-act="pin" title="置顶"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"></path></svg></button><button class="btn btn-sm btn-ghost" data-act="source" title="在天天基金（数据源）查看该基金详情，新标签页打开"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>详情</button><button class="btn btn-sm btn-ghost" data-act="update" title="刷新净值（并升级为成立以来全部历史）">更新</button><button class="btn btn-sm btn-ghost btn-danger" data-act="del" title="删除该基金及其全部记录">删</button></div></td></tr></tbody>
+        <tbody id="fundBody"></tbody>
       </table>
     </div>
     <div class="empty hidden" id="fundEmpty">
@@ -789,13 +797,19 @@ th.num { text-align: right; }
       <svg class="chart-svg hidden" id="chartSvg" viewBox="0 0 900 320" preserveAspectRatio="xMidYMid meet"></svg>
     </div>
 
+    <!-- 回撤图：与上方净值图同区间、同横轴；净值创出区间新高时回撤为 0 -->
+    <div class="dd-wrap hidden" id="ddWrap">
+      <div class="dd-cap" id="ddCap"></div>
+      <svg class="chart-svg" id="ddSvg" viewBox="0 0 900 150" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+
     <div class="legend" id="chartLegend"></div>
 
     <div id="gmmaAdvice" class="gmma-advice hidden"></div>
   </div>
 
   <!-- ============ 数据概览 ============ -->
-  <div class="stat-grid" id="statGrid"><div class="stat"><div class="stat-label">操作笔数</div><div class="stat-value sm">4 笔</div><div class="stat-note">买 4 · 卖 0</div></div><div class="stat"><div class="stat-label">投入本金</div><div class="stat-value sm">¥4,000.00</div></div><div class="stat"><div class="stat-label">相较于前次买入</div><div class="stat-value sm"><span class="val-flat">—</span></div><div class="stat-note">需加载净值数据</div></div><div class="stat"><div class="stat-label">相较于前次卖出</div><div class="stat-value sm"><span class="val-flat">—</span></div><div class="stat-note">需加载净值数据</div></div></div>
+  <div class="stat-grid" id="statGrid"></div>
 
   <!-- ============ 买卖记录 ============ -->
   <div class="card">
@@ -864,7 +878,7 @@ th.num { text-align: right; }
             <th class="num" style="text-align: center;">操作</th>
           </tr>
         </thead>
-        <tbody id="recBody"><tr><td data-label="日期" class="rec-date">2026-09-02</td><td data-label="类型"><span class="badge badge-buy">买入</span></td><td data-label="金额" class="num">¥1,000.00</td><td data-label="当日净值" class="num"><span style="color:var(--text-faint)">待加载</span></td><td data-label="份额" class="num">—</td><td data-label="备注">加仓</td><td data-label="较上次买入" class="num"><span class="badge badge-base">基准</span></td><td data-label="操作" class="num"><div class="rec-actions"><button class="btn btn-sm btn-ghost" data-act="edit" data-id="mty1ws742km35h">改</button><button class="btn btn-sm btn-ghost btn-danger" data-act="del" data-id="mty1ws742km35h">删</button></div></td></tr><tr><td data-label="日期" class="rec-date">2026-07-29</td><td data-label="类型"><span class="badge badge-buy">买入</span></td><td data-label="金额" class="num">¥1,200.00</td><td data-label="当日净值" class="num"><span style="color:var(--text-faint)">待加载</span></td><td data-label="份额" class="num">—</td><td data-label="备注">定投</td><td data-label="较上次买入" class="num"><span class="badge badge-base">基准</span></td><td data-label="操作" class="num"><div class="rec-actions"><button class="btn btn-sm btn-ghost" data-act="edit" data-id="mty1ws74nknfv1">改</button><button class="btn btn-sm btn-ghost btn-danger" data-act="del" data-id="mty1ws74nknfv1">删</button></div></td></tr><tr><td data-label="日期" class="rec-date">2026-06-14</td><td data-label="类型"><span class="badge badge-buy">买入</span></td><td data-label="金额" class="num">¥800.00</td><td data-label="当日净值" class="num"><span style="color:var(--text-faint)">待加载</span></td><td data-label="份额" class="num">—</td><td data-label="备注">补仓</td><td data-label="较上次买入" class="num"><span class="badge badge-base">基准</span></td><td data-label="操作" class="num"><div class="rec-actions"><button class="btn btn-sm btn-ghost" data-act="edit" data-id="mty1ws74cb7l2a">改</button><button class="btn btn-sm btn-ghost btn-danger" data-act="del" data-id="mty1ws74cb7l2a">删</button></div></td></tr><tr><td data-label="日期" class="rec-date">2026-05-15</td><td data-label="类型"><span class="badge badge-buy">买入</span></td><td data-label="金额" class="num">¥1,000.00</td><td data-label="当日净值" class="num"><span style="color:var(--text-faint)">待加载</span></td><td data-label="份额" class="num">—</td><td data-label="备注">首次定投</td><td data-label="较上次买入" class="num"><span class="badge badge-base">基准</span></td><td data-label="操作" class="num"><div class="rec-actions"><button class="btn btn-sm btn-ghost" data-act="edit" data-id="mty1ws744v5mi5">改</button><button class="btn btn-sm btn-ghost btn-danger" data-act="del" data-id="mty1ws744v5mi5">删</button></div></td></tr></tbody>
+        <tbody id="recBody"></tbody>
       </table>
     </div>
     <div class="empty hidden" id="recEmpty">
@@ -921,7 +935,7 @@ th.num { text-align: right; }
         <button class="btn btn-sm btn-primary" id="btnBulkSubmit">添加到所选基金</button>
         <button class="btn btn-sm btn-ghost" id="btnBulkExit">收起</button>
       </div>
-      <div class="batch-hint">勾选要操作的基金（已选 <b id="bulkCount">0</b> 只），将按上方日期与金额逐只添加记录</div>
+      <div class="batch-hint">已选 <b id="bulkCount">0</b> 只 · 按上方日期与金额逐只添加</div>
       <div class="fund-checks" id="bulkFundChecks"></div>
     </div>
   </div>
@@ -2155,7 +2169,7 @@ function gmmaAdviceHtml(a) {
       '（均值 ' + fmt(s.shortAvg, 4) + '）· 长期组 ' + fmt(s.longMin, 4) + ' ~ ' + fmt(s.longMax, 4) +
       '（均值 ' + fmt(s.longAvg, 4) + '）</div>';
   }
-  h += '<div class="advice-note">建议由顾比均线形态规则推导（短期组 EMA 3~15 · 长期组 EMA 30~60），仅描述当前趋势状态，不构成投资建议。</div>';
+  h += '<div class="advice-note">仅供参考，不构成投资建议。</div>';
   return h;
 }
 
@@ -2244,18 +2258,62 @@ function placeMarkerLabel(cx, cy, w, h, blockPts, placed, bounds) {
     }
   }
 
-  // 2) 兜底：取扣分最少的候选（间距 10）
-  var bestSide = 'rt', bestScore = Infinity;
-  for (var b2 = 0; b2 < sides.length; b2++) {
-    var sc = badness(boxAt(sides[b2], 10));
-    if (sc < bestScore) { bestScore = sc; bestSide = sides[b2]; }
+  // 2) 兜底：在全部候选（间距 × 象限 × 叠排）里取扣分最少者，
+  //    扣分权重里「压已放标签」最高，因此只要还有空位就不会让标签互相重叠
+  var best = null;
+  for (var g2 = 0; g2 < gaps.length; g2++) {
+    for (var s2 = 0; s2 < sides.length; s2++) {
+      for (var row2 = 0; row2 < 3; row2++) {
+        var cand = boxAt(sides[s2], gaps[g2]);
+        if (row2 > 0) {
+          if (sides[s2] === 'rt' || sides[s2] === 'lt') cand.y -= row2 * (h + 6);
+          else cand.y += row2 * (h + 6);
+        }
+        var sc = badness(cand);
+        if (!best || sc < best.score) {
+          best = { box: cand, score: sc, side: sides[s2], gap: gaps[g2] };
+        }
+      }
+    }
   }
-  var fb = boxAt(bestSide, 10);
-  return {
+  var fb = best.box;
+  var out = {
     x: Math.max(bounds.left, Math.min(fb.x, bounds.right - w)),
     y: Math.max(bounds.top, Math.min(fb.y, bounds.bottom - h)),
-    side: bestSide, gap: 10
+    side: best.side, gap: best.gap
   };
+
+  // 3) 收尾：仍与已放标签重叠时（多笔操作落在同一天会叠在同一位置），
+  //    沿纵向 / 横向逐级错开，取「不越界、不压已放标签」且扣分最少的位置
+  var hit = false;
+  for (var pk = 0; pk < placed.length; pk++) {
+    if (rectsOverlap({ x: out.x, y: out.y, w: w, h: h }, placed[pk])) { hit = true; break; }
+  }
+  if (hit) {
+    var stepY = h + 6, stepX = w + 6;
+    var alt = null, altScore = Infinity;
+    for (var n = 1; n <= 6; n++) {
+      var cands = [
+        { x: out.x, y: out.y + n * stepY },
+        { x: out.x, y: out.y - n * stepY },
+        { x: out.x - n * stepX, y: out.y },
+        { x: out.x - n * stepX, y: out.y + n * stepY },
+        { x: out.x - n * stepX, y: out.y - n * stepY }
+      ];
+      for (var ci = 0; ci < cands.length; ci++) {
+        var c = cands[ci];
+        c.w = w; c.h = h;
+        if (c.x < bounds.left || c.y < bounds.top ||
+            c.x + w > bounds.right || c.y + h > bounds.bottom) continue;
+        var s3 = badness(c);
+        if (s3 < altScore) { altScore = s3; alt = c; }
+      }
+      if (altScore === 0) break;
+    }
+    // 扣分 < 4 即「不压任何已放标签」，才采纳
+    if (alt && altScore < 4) { out.x = alt.x; out.y = alt.y; }
+  }
+  return out;
 }
 
 /** 按区间裁剪净值点 */
@@ -2283,6 +2341,18 @@ function computeDrawdownMap(points) {
     map[points[i].ts] = max > 0 ? ((nav - max) / max) * 100 : 0;
   }
   return map;
+}
+
+/** 净值相对基准点的涨跌幅（%）；基准非法时返回 null */
+function pctFromBase(nav, base) {
+  if (!(base > 0) || nav == null || isNaN(nav)) return null;
+  return (nav / base - 1) * 100;
+}
+
+/** 纵轴刻度文案：相对基准点的涨跌幅百分比（1 位小数，带符号） */
+function fmtAxisPct(pct) {
+  if (pct == null || !isFinite(pct)) return '—';
+  return (pct > 0 ? '+' : '') + pct.toFixed(1) + '%';
 }
 
 /* ================================================================
@@ -2459,7 +2529,7 @@ function collectTodoItems() {
     } else {
       items.push({
         level: 'ok',
-        text: '一切正常，没有需要处理的异常',
+        text: '一切正常',
         action: null
       });
     }
@@ -2574,7 +2644,7 @@ function normalizedFundOrder() {
   return order;
 }
 
-/** 单只基金指标：笔数 / 净值日期（最新净值日，落后于「应当已有」的交易日时标橙色）/ 较前次买入% / 较前次卖出% / 成立以来最大回撤%（取回撤序列最小值）/ 近 10 日顾比交叉信号 */
+/** 单只基金指标：笔数 / 净值日期（最新净值日，落后于「应当已有」的交易日时标橙色）/ 较前次买入% / 较前次卖出% / 成立以来最大回撤%（取回撤序列最小值）/ 当前回撤%（最新净值相对历史最高点）/ 近 10 日顾比交叉信号 */
 function fundMetrics(code, now) {
   var fund = state.funds[code];
   var recs = [];
@@ -2582,7 +2652,7 @@ function fundMetrics(code, now) {
     if (state.records[i].code === code) recs.push(state.records[i]);
   }
   var out = { count: recs.length, navDate: '', navTs: null, navDue: '', navStale: false, navLaggy: false,
-              vsBuy: null, vsSell: null, buyDate: null, sellDate: null, mdd: null, gmmaSignal: null };
+              vsBuy: null, vsSell: null, buyDate: null, sellDate: null, mdd: null, curDd: null, gmmaSignal: null };
   if (fund && fund.points && fund.points.length) {
     // 净值日期 = 该基金净值数据更新到的最后一个交易日（右侧各列指标均以该日净值为「最新」）
     var latest = latestPoint(fund.points);
@@ -2611,6 +2681,8 @@ function fundMetrics(code, now) {
         if (out.mdd === null || v < out.mdd) out.mdd = v;
       }
     }
+    // 当前回撤：最新净值相对历史最高点；最新净值即最高点时为 0
+    if (out.navTs != null && ddMap[out.navTs] !== undefined) out.curDd = ddMap[out.navTs];
     out.gmmaSignal = gmmaRecentCross(fund, GMMA_SIGNAL_WINDOW);
   }
   return out;
@@ -2660,14 +2732,14 @@ function renderFundTable() {
   if (hint) {
     var sortNames = { vsBuy: '相较于前次买入', vsSell: '相较于前次卖出', mdd: '最大回撤' };
     if (batching) {
-      hint.textContent = '勾选基金后批量归入类别 / 移出类别';
+      hint.textContent = '勾选后批量归类';
     } else if (state.fundSort.key) {
       hint.textContent = '按' + (sortNames[state.fundSort.key] || '数值') +
-        (state.fundSort.dir === 'desc' ? '从大到小' : '从小到大') + '，再点表头切换 / 恢复拖拽';
+        (state.fundSort.dir === 'desc' ? '从大到小' : '从小到大') + ' · 再点表头切换';
     } else if (grouping) {
-      hint.textContent = '拖拽 ⋮ 到类别分组即可归类 · 点标题行可展开 / 收起';
+      hint.textContent = '拖到分组即归类 · 点标题行收起';
     } else {
-      hint.textContent = '拖拽 ⋮ 调整顺序 · 点击表头按数值排序';
+      hint.textContent = '拖拽排序 · 点表头排序';
     }
   }
 
@@ -2692,7 +2764,7 @@ function renderFundTable() {
     if (collapsed) continue;
     if (grouping && !grp.codes.length) {
       rows.push('<tr class="cat-empty" data-cat="' + escapeHtml(grp.id) + '">' +
-        '<td colspan="9" data-label="">把任意基金行拖到这里，即可归入该类别</td></tr>');
+        '<td colspan="10" data-label="">把任意基金行拖到这里，即可归入该类别</td></tr>');
       continue;
     }
     for (var i = 0; i < grp.codes.length; i++) {
@@ -2722,7 +2794,7 @@ function catHeadRow(grp, collapsed) {
   return '<tr class="cat-row' + (collapsed ? ' is-collapsed' : '') + '" data-cat="' + escapeHtml(grp.id) + '"' +
     ' data-collapsed="' + (collapsed ? '1' : '0') + '" data-act="cat-toggle" title="' +
     (collapsed ? '点击展开该类别' : '点击收起该类别') + '">' +
-    '<td colspan="9" data-label=""><div class="cat-title">' +
+    '<td colspan="10" data-label=""><div class="cat-title">' +
       '<span class="cat-caret' + (collapsed ? ' is-collapsed' : '') + '">' +
         '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">' +
         '<polyline points="6 9 12 15 18 9"/></svg></span>' +
@@ -2776,6 +2848,10 @@ function fundRowHtml(code, manual, batching, catId) {
   var mddHtml = m.mdd == null
     ? '<span style="color:var(--text-faint)">—</span>'
     : '<span class="' + pctClass(m.mdd) + '" style="font-weight:600">' + fmtPct(m.mdd) + '</span>';
+  var curDdHtml = m.curDd == null
+    ? '<span style="color:var(--text-faint)">—</span>'
+    : '<span class="' + pctClass(m.curDd) + '" style="font-weight:600" title="最新净值相对历史最高点的回撤">' +
+      fmtPct(m.curDd) + '</span>';
 
   // 顾比信号：最近 GMMA_SIGNAL_WINDOW 个交易日内的金叉（红▲）/ 死叉（绿▼）；
   // 两类可并列显示（· 分隔），同一类型出现 ≥2 次时补 ×N；无信号或历史不足留空
@@ -2824,6 +2900,7 @@ function fundRowHtml(code, manual, batching, catId) {
       '<td data-label="相较于前次买入" class="num">' + vsBuyHtml + '</td>' +
       '<td data-label="相较于前次卖出" class="num">' + vsSellHtml + '</td>' +
       '<td data-label="最大回撤" class="num">' + mddHtml + '</td>' +
+      '<td data-label="当前回撤" class="num">' + curDdHtml + '</td>' +
       '<td data-label="顾比信号" class="num">' + gmmaHtml + '</td>' +
       '<td data-label="操作" class="num"><div class="rec-actions">' +
         '<button class="btn btn-sm btn-ghost' + (isPinned ? ' pin-star' : '') + '" data-act="pin" title="' +
@@ -3255,7 +3332,8 @@ function renderChart() {
 
   var parts = [];
 
-  // --- 网格与 Y 轴刻度 ---
+  // --- 网格与 Y 轴刻度（纵轴 = 相对区间首个净值点的涨跌幅）---
+  var baseNav = points[0].nav;
   var yTicks = 5;
   for (var i = 0; i <= yTicks; i++) {
     var v = navMin + (navMax - navMin) * (i / yTicks);
@@ -3263,7 +3341,14 @@ function renderChart() {
     parts.push('<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) +
                '" y2="' + y.toFixed(1) + '" stroke="#252b3a" stroke-width="1"/>');
     parts.push('<text x="' + (padL - 9) + '" y="' + (y + 4).toFixed(1) +
-               '" fill="#5f6779" font-size="11" text-anchor="end">' + fmt(v, 3) + '</text>');
+               '" fill="#5f6779" font-size="11" text-anchor="end">' +
+               fmtAxisPct(pctFromBase(v, baseNav)) + '</text>');
+  }
+  // 0% 基准线（区间首日净值）
+  var yBase = Y(baseNav);
+  if (yBase >= padT && yBase <= H - padB) {
+    parts.push('<line x1="' + padL + '" y1="' + yBase.toFixed(1) + '" x2="' + (W - padR) +
+               '" y2="' + yBase.toFixed(1) + '" stroke="#5f6779" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>');
   }
 
   // --- X 轴刻度（5 个） ---
@@ -3509,7 +3594,8 @@ function renderChart() {
 
   // --- 图例（均线部分随模式变化；买卖点条目共用，保证「买入点」只出现一条） ---
   var legendHtml = '';
-  legendHtml += '<span class="legend-item"><span class="legend-line"></span>基金净值</span>';
+  legendHtml += '<span class="legend-item"><span class="legend-line"></span>基金净值' +
+                '<span style="color:var(--text-faint)">（纵轴 = 相对区间首日涨跌幅）</span></span>';
   if (maMode === 'gmma') {
     legendHtml += '<span class="legend-item"><span class="legend-line" style="border-top-color:' + GMMA_SHORT_COLOR + '"></span>短期组 3~15 日 EMA</span>';
     legendHtml += '<span class="legend-item"><span class="legend-line" style="border-top-color:' + GMMA_LONG_COLOR + '"></span>长期组 30~60 日 EMA</span>';
@@ -3527,10 +3613,9 @@ function renderChart() {
     (latestCmp.vsSell == null ? '<span class="badge badge-base">—</span>'
       : '<span class="badge ' + badgeClass(latestCmp.vsSell) + '">' + fmtPct(latestCmp.vsSell) + '</span>') +
     '</span>';
-  // 口径披露：涨跌幅按含分红的复权口径，份额按单位净值折算；无上次操作时基准为区间首日
+  // 口径披露：涨跌幅按含分红的复权口径；无上次操作时基准为区间首日
   legendHtml += '<span class="legend-item" style="margin-left:auto;color:var(--text-faint);font-size:12px">' +
-                '涨跌幅含分红（累计净值口径）· 无上次买入/卖出记录时，基准取所选区间「' + escapeHtml(rangeName) +
-                '」的首个交易日 · 份额按单位净值折算</span>';
+                '涨跌幅含分红 · 无上次操作时基准取「' + escapeHtml(rangeName) + '」首日</span>';
   $('chartLegend').innerHTML = legendHtml;
 
   // --- 顾比均线操作建议（仅顾比模式显示；始终以最新净值为基准评估） ---
@@ -3544,6 +3629,81 @@ function renderChart() {
       adviceEl.classList.add('hidden');
       adviceEl.innerHTML = '';
     }
+  }
+}
+
+/* ---------- 5.4b 回撤图（与净值图同区间、同横轴） ----------
+   纵轴 = 该日净值相对「所选区间内此前最高点」的回撤（≤0）；
+   当日净值高于区间内此前任一交易日时，回撤为 0（曲线贴 0% 线）。
+   横轴与上方净值图完全对齐，故不再重复画日期刻度。
+*/
+function renderDrawdownChart() {
+  var wrap = $('ddWrap'), svg = $('ddSvg'), cap = $('ddCap');
+  if (!svg || !wrap) return;
+
+  var fund = state.currentCode ? state.funds[state.currentCode] : null;
+  var points = fund && fund.points ? sliceByRange(fund.points, state.range) : [];
+  if (points.length < 2) {
+    wrap.classList.add('hidden');
+    svg.innerHTML = '';
+    if (cap) cap.innerHTML = '';
+    return;
+  }
+
+  var ddMap = computeDrawdownMap(points);
+  var ddArr = [];
+  for (var i = 0; i < points.length; i++) ddArr.push(ddMap[points[i].ts] || 0);
+
+  var W = 900, H = 150;
+  var padL = 62, padR = 26, padT = 12, padB = 14;
+  var plotW = W - padL - padR, plotH = H - padT - padB;
+
+  var tsMin = points[0].ts, tsMax = points[points.length - 1].ts;
+  if (tsMax <= tsMin) tsMax = tsMin + MS_DAY;
+
+  var ddMin = Math.min.apply(null, ddArr);
+  if (!(ddMin < 0)) ddMin = -1;            // 全程创新高时给一个最小刻度，避免零跨度
+  var yMin = ddMin * 1.08, yMax = 0;
+
+  function X(ts) { return padL + ((ts - tsMin) / (tsMax - tsMin)) * plotW; }
+  function Y(v) { return padT + (1 - (v - yMin) / (yMax - yMin)) * plotH; }
+
+  var parts = [];
+
+  // 网格与 Y 轴刻度（顶格 = 0%）
+  var ticks = 3;
+  for (var t = 0; t <= ticks; t++) {
+    var v = yMin + (yMax - yMin) * (t / ticks);
+    var y = Y(v);
+    parts.push('<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) +
+               '" y2="' + y.toFixed(1) + '" stroke="#252b3a" stroke-width="1"/>');
+    parts.push('<text x="' + (padL - 9) + '" y="' + (y + 4).toFixed(1) +
+               '" fill="#5f6779" font-size="11" text-anchor="end">' + fmtAxisPct(v) + '</text>');
+  }
+
+  // 回撤曲线 + 面积（回撤为下跌，用绿色）
+  var d = '';
+  for (var k = 0; k < points.length; k++) {
+    d += (k === 0 ? 'M' : 'L') + X(points[k].ts).toFixed(1) + ' ' + Y(ddArr[k]).toFixed(1) + ' ';
+  }
+  var yZero = Y(0);
+  var areaD = d + 'L' + X(tsMax).toFixed(1) + ' ' + yZero.toFixed(1) +
+              ' L' + X(tsMin).toFixed(1) + ' ' + yZero.toFixed(1) + ' Z';
+  parts.push('<path d="' + areaD + '" fill="#26c281" fill-opacity="0.16"/>');
+  parts.push('<path d="' + d + '" fill="none" stroke="#26c281" stroke-width="1.6" ' +
+             'stroke-linejoin="round" stroke-linecap="round" data-role="dd-line"/>');
+
+  // 最新点
+  parts.push('<circle cx="' + X(tsMax).toFixed(1) + '" cy="' + Y(ddArr[ddArr.length - 1]).toFixed(1) +
+             '" r="3.5" fill="#26c281" stroke="#0f1116" stroke-width="2"/>');
+
+  svg.innerHTML = parts.join('');
+  wrap.classList.remove('hidden');
+
+  if (cap) {
+    cap.innerHTML = '<span>回撤 · 相对「' + escapeHtml(rangeLabel(state.range)) +
+      '」内最高点（创新高为 0）</span><span>当前 <b class="' + pctClass(ddArr[ddArr.length - 1]) + '">' +
+      fmtPct(ddArr[ddArr.length - 1]) + '</b></span>';
   }
 }
 
@@ -4607,6 +4767,7 @@ function refreshAll() {
   renderFundTable();
   renderFundMeta();
   renderChart();
+  renderDrawdownChart();
   renderStats();
   renderRecords();
   fitAppWidth();   // 渲染完毕后按表格实际宽度调整整页宽度（只写 --app-w，不动内容）
