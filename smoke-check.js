@@ -2340,6 +2340,55 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
 }
 
 /* ============================================================
+   迭代 v2.18.1：启动.cmd 自动弹出页面（服务就绪后开默认浏览器）
+   ============================================================ */
+console.log('\n【迭代 v2.18.1】启动.cmd 自动打开页面');
+
+{
+  const serverSrc = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const cmdPath = path.join(__dirname, '启动.cmd');
+  const cmdBuf = fs.existsSync(cmdPath) ? fs.readFileSync(cmdPath) : Buffer.alloc(0);
+  const cmdSrc = cmdBuf.toString('utf8');
+
+  ok('启动.cmd 存在、纯 ASCII 且为 CRLF 换行（避免 GBK 解析乱码）',
+     cmdBuf.length > 0 && !/[^\x00-\x7F]/.test(cmdSrc) &&
+     /\r\n/.test(cmdSrc) && !/(^|[^\r])\n/.test(cmdSrc));
+  ok('启动.cmd 在执行 server.js 前设置 FUND_WORKBENCH_OPEN=1',
+     /set "FUND_WORKBENCH_OPEN=1"/.test(cmdSrc) &&
+     cmdSrc.indexOf('set "FUND_WORKBENCH_OPEN=1"') < cmdSrc.indexOf('"%NODE_EXE%" server.js'));
+  ok('启动.cmd 正常退出（rc=0）直接关闭窗口；异常退出码才 pause 并原样上抛',
+     /set "SERVER_RC=%ERRORLEVEL%"/.test(cmdSrc) &&
+     /if "%SERVER_RC%"=="0" exit \/b 0/.test(cmdSrc) &&
+     /pause[\s\S]*?exit \/b %SERVER_RC%/.test(cmdSrc));
+
+  ok('server.js 通过 FUND_WORKBENCH_OPEN === 1 开启自动开浏览器（手动 node server.js 不弹）',
+     /const AUTO_OPEN = process\.env\.FUND_WORKBENCH_OPEN === '1';/.test(serverSrc) &&
+     /const APP_URL = 'http:\/\/' \+ HOST \+ ':' \+ PORT;/.test(serverSrc));
+  ok('server.js 监听成功后、且仅 AUTO_OPEN 时调用 openBrowser(APP_URL)',
+     /server\.listen\([\s\S]*?if \(AUTO_OPEN\) openBrowser\(APP_URL\);[\s\S]*?\}\);/.test(serverSrc) &&
+     /console\.log\('  已自动打开浏览器/.test(serverSrc));
+  ok('端口占用且 AUTO_OPEN：探测为本服务在跑 → 打开页面并以 0 退出（重复双击直接弹页）',
+     /if \(e\.code === 'EADDRINUSE'\)[\s\S]*?if \(AUTO_OPEN\) \{[\s\S]*?isOwnServerRunning\(function \(own\) \{[\s\S]*?if \(own\) openBrowser\(APP_URL\);[\s\S]*?process\.exit\(own \? 0 : 1\);/.test(serverSrc) &&
+     /function isOwnServerRunning\(cb\)[\s\S]*?service === 'fund-workbench'/.test(serverSrc));
+
+  const specStart = serverSrc.indexOf('function browserOpenSpec');
+  const specEnd = specStart >= 0 ? serverSrc.indexOf('\n}', specStart) + 2 : -1;
+  const browserOpenSpec = specStart >= 0 && specEnd > specStart
+    ? new Function(serverSrc.slice(specStart, specEnd) + '\nreturn browserOpenSpec;')()
+    : null;
+  const u = 'http://127.0.0.1:8765';
+  const w = browserOpenSpec ? browserOpenSpec(u, 'win32') : null;
+  const m = browserOpenSpec ? browserOpenSpec(u, 'darwin') : null;
+  const l = browserOpenSpec ? browserOpenSpec(u, 'linux') : null;
+  ok('browserOpenSpec：win32 用 cmd /c start "" URL，macOS 用 open，Linux 用 xdg-open',
+     !!w && w.cmd === 'cmd' && w.args.length === 4 && w.args[0] === '/c' && w.args[1] === 'start' &&
+     w.args[2] === '' && w.args[3] === u &&
+     !!m && m.cmd === 'open' && m.args[0] === u &&
+     !!l && l.cmd === 'xdg-open' && l.args[0] === u,
+     JSON.stringify({ w, m, l }));
+}
+
+/* ============================================================
    汇总
    ============================================================ */
 console.log('\n' + '='.repeat(58));

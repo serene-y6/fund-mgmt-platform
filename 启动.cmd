@@ -34,14 +34,22 @@ echo   ============================================
 echo     Fund Workbench  -  local server starting
 echo   ============================================
 echo.
+echo   The page will open automatically in your browser.
+
+rem Ask server.js to open the default browser once it is listening.
+set "FUND_WORKBENCH_OPEN=1"
 
 "%NODE_EXE%" server.js
+set "SERVER_RC=%ERRORLEVEL%"
+
+rem Exit code 0 = stopped normally or page already opened for a running instance; close quietly.
+if "%SERVER_RC%"=="0" exit /b 0
 
 echo.
-echo   Server has stopped.
+echo   Server failed to start or stopped with error code %SERVER_RC%.
 echo.
 pause
-exit /b 0
+exit /b %SERVER_RC%
 
 :NO_NODE
 echo.

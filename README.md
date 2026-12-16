@@ -22,7 +22,7 @@
 - [八、技术说明](#八技术说明)
 - [九、测试与验收](#九测试与验收)
 - [十、运维与维护须知](#十运维与维护须知)
-- [十一、变更记录（v1.3 → v2.18）](#十一变更记录v13--v218)
+- [十一、变更记录（v1.3 → v2.18.1）](#十一变更记录v13--v2181)
 - [十二、常见问题](#十二常见问题)
 - [十三、免责声明](#十三免责声明)
 
@@ -374,13 +374,15 @@
 
 ### 3.2 启动
 
-**方式一（Windows，推荐）**：双击目录里的 `启动.cmd`
+**方式一（Windows，推荐）**：双击目录里的 `启动.cmd` —— 服务就绪后会**自动用系统默认浏览器打开** `http://127.0.0.1:8765`，无需手动输入地址。若服务已经在运行，再次双击也会直接弹出页面（控制台自动关闭）。
 
 **方式二（全平台）**：
 
 ```bash
 node server.js
 ```
+
+手动执行 `node server.js` 不会自动弹浏览器，需自行访问下面的地址（设置环境变量 `FUND_WORKBENCH_OPEN=1` 可开启自动打开）。
 
 看到下面的输出即启动成功：
 
@@ -396,7 +398,7 @@ node server.js
 ====================================================
 ```
 
-然后用浏览器打开 **http://127.0.0.1:8765**。建议把该地址加入书签，下次直接点书签即可（服务需保持运行）。
+然后用浏览器打开 **http://127.0.0.1:8765**（用 `启动.cmd` 启动时会自动打开）。建议把该地址加入书签，下次直接点书签即可（服务需保持运行）。
 
 > 必须启动本地服务的原因：浏览器存在跨域限制，净值请求需要由 `server.js` 作为本地代理转发。
 
@@ -517,7 +519,7 @@ node server.js
 
 ```
 基金买入工作台/
-├── 启动.cmd                    # 启动脚本（纯 ASCII + CRLF，自动探测 Node）
+├── 启动.cmd                    # 启动脚本（纯 ASCII + CRLF，自动探测 Node，服务就绪后自动弹浏览器）
 ├── server.js                   # 本地服务：静态托管 + 接口代理 + 分级持久化 + 访问控制
 ├── public/
 │   └── index.html              # 应用页面（单文件，CSS/JS/图表/图标全部内联）
@@ -528,7 +530,7 @@ node server.js
 │   └── store.json.migrated-*.bak  # 旧版单文件（迁移后保留）
 ├── README.md                   # 本文档（唯一文档）
 ├── .gitignore
-├── smoke-check.js              # 静态规范自检（580 项）
+├── smoke-check.js              # 静态规范自检（587 项）
 └── .smoke/
     ├── server-test.js          # 服务端契约测试（76 项）
     ├── runtime-verify.js       # 运行时验证（258 项）
@@ -590,12 +592,16 @@ node server.js
   └─ cd 到脚本所在目录（先切目录再切编码，保证中文路径正确）
   └─ chcp 65001（让 Node 的中文输出正常显示）
   └─ 探测 node：PATH → C:\Program Files\nodejs → 其他常见位置
-  └─ 命中则执行 node server.js；未命中提示安装 Node.js
-浏览器访问 http://127.0.0.1:8765
+  └─ 设置 FUND_WORKBENCH_OPEN=1，执行 node server.js
+       └─ 监听就绪 → openBrowser(APP_URL) 用默认浏览器打开 http://127.0.0.1:8765
+            （win32: cmd /c start "" URL；macOS: open；Linux: xdg-open）
+       └─ 端口已占用且探测 /api/ping 确认是本服务 → 直接打开页面并以 0 退出
+  └─ 退出码 0（正常停止 / 已弹页）→ 控制台直接关闭；非 0 才 pause 显示错误
 ```
 
 - `启动.cmd` 为**纯 ASCII + CRLF**（避免中文控制台 GBK 解析导致的乱码/语法错乱）
-- 端口占用时服务会提示「服务已在运行，直接打开地址即可」，并以退出码 0 结束
+- 手动 `node server.js` 不设 `FUND_WORKBENCH_OPEN` 时不会自动弹浏览器，便于脚本 / 测试使用
+- 端口被**其他程序**占用（探测 `/api/ping` 非本服务）→ 提示后以退出码 1 结束并 pause
 
 **数据读写流程**
 
@@ -655,12 +661,12 @@ node server.js
 
 | 套件 | 文件 | 验收项数 | 命令 |
 |---|---|---|---|
-| 静态规范自检 | `smoke-check.js` | 580 | `node smoke-check.js` |
+| 静态规范自检 | `smoke-check.js` | 587 | `node smoke-check.js` |
 | 服务端契约测试 | `.smoke/server-test.js` | 76 | `node .smoke/server-test.js` |
 | 运行时验证 | `.smoke/runtime-verify.js` | 258 | `NODE_PATH=<node_modules> node .smoke/runtime-verify.js` |
 | 边界与压力测试 | `.smoke/edge-test.js` | 68 | `NODE_PATH=<node_modules> node .smoke/edge-test.js` |
 | 悬停交互专项 | `.smoke/hover-test.js` | 29 | `NODE_PATH=<node_modules> node .smoke/hover-test.js` |
-| **合计** | | **1011** | 全部通过（失败数 0） |
+| **合计** | | **1018** | 全部通过（失败数 0） |
 
 ```bash
 # 静态规范自检（零外链、DAG 调用链、配色、口径算法重放等）
@@ -782,8 +788,9 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 
 ### 9.3 人工验收步骤
 
-1. 双击 `启动.cmd` → 看到启动横幅与访问地址
-2. 浏览器打开 `http://127.0.0.1:8765` → 首屏有示例数据、图表可见
+- 双击 `启动.cmd` 即可：控制台显示启动横幅与访问地址，并自动用默认浏览器弹出 `http://127.0.0.1:8765`；若服务已在运行，再次双击也会直接弹页面且控制台自动关闭
+- 手动 `node server.js`：浏览器需手动打开 `http://127.0.0.1:8765`（不设 `FUND_WORKBENCH_OPEN` 时不会弹窗）
+- 首屏有示例数据、图表可见、控制台无报错
 3. 输入 `110022` 加载净值 → 图表出现完整历史曲线与均线
 4. 切换区间（近1月 ↔ 全部）→ 曲线与回撤随之变化
 5. 鼠标在图上移动 → 十字准线 + 浮层显示日期/净值/回撤/均线/较上次买入/较上次卖出
@@ -866,7 +873,7 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 
 ---
 
-## 十一、变更记录（v1.3 → v2.18）
+## 十一、变更记录（v1.3 → v2.18.1）
 
 ### 11.1 v1.3 → v2（按"第一性原理"审查后处理的 P0 问题）
 
@@ -1316,6 +1323,18 @@ NODE_PATH=<已安装 jsdom 的 node_modules 目录> node .smoke/hover-test.js
 | 测试 | 五套 | 静态 580、服务端 76（`current` → `self`）、运行时 258（新增无「当前基金」选项、规则卡片并排 / 隐藏态切换 5 项）、边界 68、悬停 29 |
 
 **测试总数**：1002 → **1011 项**，全部通过（580 / 76 / 258 / 68 / 29）。
+
+### v2.18.1 — 启动.cmd 自动弹出页面
+
+| 项 | 文件 | 说明 |
+|---|---|---|
+| 服务就绪自动开浏览器 | `server.js` | 新增 `AUTO_OPEN`（环境变量 `FUND_WORKBENCH_OPEN=1` 开启，手动 `node server.js` 不开启）、`browserOpenSpec(url, platform)`（win32 `cmd /c start "" URL` / macOS `open` / Linux `xdg-open`）与 `openBrowser()`；`server.listen` 成功后调用。输出增加「已自动打开浏览器」提示 |
+| 重复双击直接弹页 | `server.js` | 端口占用时用 `isOwnServerRunning()` 探测 `GET /api/ping` 是否为本服务：是 → 打开浏览器并以 0 退出；不是其他程序 → 保持退出码 1 并提示 |
+| 启动脚本 | `启动.cmd` | 运行 `node server.js` 前设置 `FUND_WORKBENCH_OPEN=1`；退出码 0（正常停止 / 已弹页）直接关闭控制台，非 0 才 `pause` 并原样上抛退出码；保持纯 ASCII + CRLF |
+| 测试 | `smoke-check.js` | 静态 +7（脚本 ASCII/CRLF、环境变量顺序、退出码分支、AUTO_OPEN、监听后调用、端口占用探测、`browserOpenSpec` 三平台重放），共 587；其余四套沿用并通过 |
+| 文档 | `README.md` | 3.2 启动、项目结构、8.3 启动流程、9.1 / 9.2 同步 |
+
+**测试总数**：1011 → **1018 项**，全部通过（587 / 76 / 258 / 68 / 29）。
 
 ---
 

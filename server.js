@@ -23,9 +23,13 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
+const { spawn } = require('child_process');
 
 const PORT = Number(process.env.FUND_WORKBENCH_PORT) || 8765;
 const HOST = '127.0.0.1';
+const APP_URL = 'http://' + HOST + ':' + PORT;
+// 由 启动.cmd 置为 1：服务就绪后自动用默认浏览器打开页面（手动 node server.js 不弹）
+const AUTO_OPEN = process.env.FUND_WORKBENCH_OPEN === '1';
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 // 数据目录可通过环境变量重定向（供自动化测试使用隔离目录，避免碰真实数据）
@@ -1246,6 +1250,49 @@ const server = http.createServer(async function (req, res) {
   }
 });
 
+/**
+ * 自动打开浏览器的命令规格（纯函数，便于静态重放测试）：
+ *   win32 → cmd /c start "" <url>；darwin → open；其他 → xdg-open
+ */
+function browserOpenSpec(targetUrl, platform) {
+  if (platform === 'win32') return { cmd: 'cmd', args: ['/c', 'start', '', String(targetUrl)] };
+  if (platform === 'darwin') return { cmd: 'open', args: [String(targetUrl)] };
+  return { cmd: 'xdg-open', args: [String(targetUrl)] };
+}
+
+/** 用系统默认浏览器打开地址（独立进程，不阻塞/不随服务退出）；仅 AUTO_OPEN 时调用 */
+function openBrowser(targetUrl) {
+  var spec = browserOpenSpec(targetUrl, process.platform);
+  if (!spec) return false;
+  try {
+    var child = spawn(spec.cmd, spec.args, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', function (e) { console.error('自动打开浏览器失败：', e.message); });
+    child.unref();
+    return true;
+  } catch (e) {
+    console.error('自动打开浏览器失败：', e.message);
+    return false;
+  }
+}
+
+/** 探测端口上运行的是否就是本服务（用于「已在运行」时直接弹页面而不是报错退出） */
+function isOwnServerRunning(cb) {
+  var done = false;
+  function finish(v) { if (done) return; done = true; cb(v); }
+  var req = http.get({ host: HOST, port: PORT, path: '/api/ping', timeout: 1200 }, function (res) {
+    var raw = '';
+    res.on('data', function (chunk) { raw += chunk; });
+    res.on('end', function () {
+      try {
+        var j = JSON.parse(raw);
+        finish(!!(j && j.ok && j.service === 'fund-workbench'));
+      } catch (e) { finish(false); }
+    });
+  });
+  req.on('timeout', function () { req.destroy(); finish(false); });
+  req.on('error', function () { finish(false); });
+}
+
 server.listen(PORT, HOST, function () {
   const line = '='.repeat(52);
   // 启动即完成旧数据迁移，避免"首次访问才发现数据在旧文件里"
@@ -1257,12 +1304,14 @@ server.listen(PORT, HOST, function () {
   console.log('\n' + line);
   console.log('  基金买入工作台 已启动');
   console.log(line);
-  console.log('  访问地址：http://' + HOST + ':' + PORT);
+  console.log('  访问地址：' + APP_URL);
   console.log('  记录文件：' + RECORDS_FILE);
   console.log('  净值缓存：' + NAV_FILE);
   console.log('  自动快照：' + BACKUP_DIR);
   console.log('  按 Ctrl + C 可停止服务');
+  if (AUTO_OPEN) console.log('  已自动打开浏览器；若未弹出请手动访问上面的地址');
   console.log(line + '\n');
+  if (AUTO_OPEN) openBrowser(APP_URL);
 });
 
 server.on('error', function (e) {
@@ -1271,14 +1320,22 @@ server.on('error', function (e) {
     console.log('  端口 ' + PORT + ' 已被占用 —— 很可能服务已经在运行了。');
     console.log('');
     console.log('  直接用浏览器打开这个地址即可使用：');
-    console.log('  http://' + HOST + ':' + PORT);
+    console.log('  ' + APP_URL);
     console.log('');
     console.log('  如果确认没有在运行，请关闭占用该端口的程序后重试，');
     console.log('  或修改 server.js 顶部的 PORT 换一个端口。');
     console.log('='.repeat(52) + '\n');
+    if (AUTO_OPEN) {
+      // 启动脚本重复双击：确认是本服务在跑 → 直接弹出页面并以 0 退出，控制台自动关闭
+      isOwnServerRunning(function (own) {
+        if (own) openBrowser(APP_URL);
+        process.exit(own ? 0 : 1);
+      });
+      return;
+    }
+    process.exit(1);
   } else {
     console.error('[启动失败]', e.message);
+    process.exit(1);
   }
-  // 端口占用属于启动失败，以非零退出码上抛，让启动脚本能识别
-  process.exit(1);
 });
