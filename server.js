@@ -151,6 +151,8 @@ function emptyRecords() {
     fundCat: {},
     catCollapsed: {},
     dismissedTodos: {},
+    mddRefs: {},
+    signalDismissed: {},
     savedAt: null,
   };
 }
@@ -287,6 +289,33 @@ function normalizeDismissedTodos(obj) {
   return out;
 }
 
+/** 「最大回撤」参照归一（v2.17）：只认 'self' 自身 / 'current' 当前基金 / 6 位基金代码 / 'idx:6 位指数代码'，其余回退自身 */
+function normalizeMddRef(v) {
+  const s = String(v == null ? '' : v).slice(0, 20);
+  if (s === 'self' || s === 'current') return s;
+  if (FUND_CODE_RE.test(s)) return s;
+  if (/^idx:\d{6}$/.test(s)) return s;
+  return 'self';
+}
+
+/** 每个基金各自的最大回撤参照表：{ 基金代码: 参照 }；键必须是 6 位基金代码、值为 'self' 的项不落库 */
+function normalizeMddRefs(obj) {
+  const out = {};
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  const keys = Object.keys(obj).slice(0, 500);
+  for (const k of keys) {
+    if (!FUND_CODE_RE.test(k)) continue;
+    const ref = normalizeMddRef(obj[k]);
+    if (ref !== 'self') out[k] = ref;
+  }
+  return out;
+}
+
+/** 「建议买卖」忽略记录归一：与待办忽略同规则（字符串键值、限量） */
+function normalizeSignalDismissed(obj) {
+  return normalizeDismissedTodos(obj);
+}
+
 /** 规范化为前端可用的记录结构（容错，不抛错） */
 function normalizeRecords(obj) {
   const out = emptyRecords();
@@ -303,6 +332,8 @@ function normalizeRecords(obj) {
   out.fundCat = normalizeFundCat(obj.fundCat, catIds);
   out.catCollapsed = normalizeCatCollapsed(obj.catCollapsed, catIds);
   out.dismissedTodos = normalizeDismissedTodos(obj.dismissedTodos);
+  out.mddRefs = normalizeMddRefs(obj.mddRefs);
+  out.signalDismissed = normalizeSignalDismissed(obj.signalDismissed);
   out.rev = typeof obj.rev === 'number' ? obj.rev : 0;
   out.savedAt = obj.savedAt || null;
   return out;
@@ -733,6 +764,48 @@ async function fetchRecentFromF10(code, existingLastTs) {
 }
 
 /**
+ * 指数日 K 线解析（东财 push2his）：行结构 "YYYY-MM-DD,收盘价"
+ * 返回 { code, name, points: [{ ts, nav }] }（容错，不抛错；失败返回 null 由调用方报错）
+ */
+function parseIndexKline(raw, code) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+  const d = data && data.data;
+  if (!d || !Array.isArray(d.klines) || !d.klines.length) return null;
+  const points = [];
+  for (let i = 0; i < d.klines.length; i++) {
+    const parts = String(d.klines[i]).split(',');
+    if (parts.length < 2) continue;
+    const ts = f10DateToTs(parts[0]);
+    const nav = parseFloat(parts[1]);
+    if (ts === null || !isFinite(nav) || !(nav > 0)) continue;
+    points.push({ ts: ts, nav: nav });
+  }
+  if (!points.length) return null;
+  points.sort(function (a, b) { return a.ts - b.ts; });
+  return { code: code, name: d.name || code, points: points };
+}
+
+/**
+ * 拉取指数日 K（全历史，klt=101 日线、fqt=0 不复权）。
+ * secid 市场前缀规则：399xxx / 899xxx → 深市 0，其余 → 沪市 1（000300 沪深300、000001 上证指数等）
+ */
+async function getIndexKline(code) {
+  const secid = (/^(399|899)/.test(code) ? '0.' : '1.') + code;
+  const target =
+    'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' + secid +
+    '&fields1=f1,f2,f3&fields2=f51,f53&klt=101&fqt=0&beg=0&end=20500101';
+  const raw = await fetchText(target, 'https://quote.eastmoney.com/');
+  const parsed = parseIndexKline(raw, code);
+  if (!parsed) throw new Error('未查到该指数代码的数据，请确认代码是否正确');
+  return parsed;
+}
+
+/**
  * 模糊搜索基金（输入代码或名称片段）
  */
 async function searchFund(keyword) {
@@ -1032,6 +1105,16 @@ const server = http.createServer(async function (req, res) {
       }
       const detail = await getFundDetail(code);
       return sendJson(res, 200, { ok: true, data: detail });
+    }
+
+    /* ---------- 指数日 K（「最大回撤」参照用，v2.17） ---------- */
+    if (pathname === '/api/index/kline' && method === 'GET') {
+      const code = (parsed.query.code || '').trim();
+      if (!/^\d{6}$/.test(code)) {
+        return sendJson(res, 400, { ok: false, error: '指数代码必须是 6 位数字' });
+      }
+      const data = await getIndexKline(code);
+      return sendJson(res, 200, { ok: true, data: data });
     }
 
     /* ---------- 健康检查 ---------- */

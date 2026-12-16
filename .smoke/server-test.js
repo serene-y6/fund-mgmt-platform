@@ -276,6 +276,86 @@ function rmrf(p) {
         Object.keys(g10.json.data.catCollapsed).length === 0,
         JSON.stringify(g10.json.data.catCollapsed));
 
+  /* ---------- 2f. v2.17：每基金最大回撤参照（mddRefs）与信号忽略（signalDismissed） ---------- */
+  console.log('\n【2f】最大回撤参照（mddRefs）与信号忽略（signalDismissed）');
+  {
+    const saveRefs = await req('POST', '/api/store', {
+      rev: g10.json.rev, records: legacy.records.slice(),
+      mddRefs: {
+        '110022': 'idx:000300',      // 有效：指数
+        '110026': '161725',          // 有效：引用列表里的基金
+        '161725': 'current',         // 有效：当前基金
+        '000001': 'self',            // 'self' 不落库
+        'abc': 'idx:000300',         // 非 6 位基金代码键 → 丢弃
+        '__proto__': 'idx:000300',   // 危险键 → 丢弃
+        '999999': 'not-a-ref',       // 非法值 → 归一为 self → 不落库
+      },
+      signalDismissed: { 'sig:buy:mdd3:110022': '1757520000000', '': 'x', 'k': null },
+    });
+    check('保存 mddRefs / signalDismissed（不报错）', saveRefs.status === 200, 'status=' + saveRefs.status);
+    const g11 = await req('GET', '/api/store');
+    const refs = g11.json.data.mddRefs || {};
+    check('mddRefs 按基金分别保留（指数 / 基金代码 / current 均原样读回）',
+          refs['110022'] === 'idx:000300' && refs['110026'] === '161725' && refs['161725'] === 'current',
+          JSON.stringify(refs));
+    check('mddRefs 归一：self / 非 6 位键 / 危险键 / 非法值一律不落库',
+          refs['000001'] === undefined && refs['abc'] === undefined && refs['999999'] === undefined &&
+          !Object.prototype.hasOwnProperty.call(refs, '__proto__') &&
+          Object.keys(refs).length === 3, JSON.stringify(refs));
+    const sd = g11.json.data.signalDismissed || {};
+    check('signalDismissed 有效键值读回、空键 / null 值丢弃',
+          sd['sig:buy:mdd3:110022'] === '1757520000000' && sd[''] === undefined && sd['k'] === undefined,
+          JSON.stringify(sd));
+
+    const noRefs = await req('POST', '/api/store', { rev: g11.json.rev, records: legacy.records.slice() });
+    const g12 = await req('GET', '/api/store');
+    check('缺省时 mddRefs / signalDismissed 回落为空对象（旧版数据兼容）',
+          noRefs.status === 200 && !!g12.json.data.mddRefs &&
+          Object.keys(g12.json.data.mddRefs).length === 0 &&
+          !!g12.json.data.signalDismissed && Object.keys(g12.json.data.signalDismissed).length === 0,
+          JSON.stringify(g12.json.data.mddRefs) + ' / ' + JSON.stringify(g12.json.data.signalDismissed));
+  }
+
+  /* ---------- 2g. v2.17：指数日 K 解析（纯函数重放，不依赖外网） ---------- */
+  console.log('\n【2g】指数日 K 解析与路由校验');
+  {
+    const serverSrc = fs.readFileSync(path.join(WS, 'server.js'), 'utf8');
+    function grab(name) {
+      const re = new RegExp('function\\s+' + name + '\\s*\\([^)]*\\)\\s*\\{');
+      const mm = re.exec(serverSrc);
+      if (!mm) return '';
+      let depth = 1, i = mm.index + mm[0].length;
+      const start = i;
+      while (i < serverSrc.length && depth > 0) {
+        if (serverSrc[i] === '{') depth++;
+        else if (serverSrc[i] === '}') depth--;
+        i++;
+      }
+      return serverSrc.slice(mm.index, i);
+    }
+    const box = new Function(
+      grab('f10DateToTs') + '\n' + grab('parseIndexKline') +
+      '\nreturn { f10DateToTs: f10DateToTs, parseIndexKline: parseIndexKline };')();
+    const raw = JSON.stringify({ data: { name: '沪深300', klines: ['2024-01-02,3431.11', '2024-01-03,3400.5'] } });
+    const parsed = box.parseIndexKline(raw, '000300');
+    check('指数 K 线解析出 { code, name, points:[{ts,nav}] }',
+          !!parsed && parsed.code === '000300' && parsed.name === '沪深300' &&
+          parsed.points.length === 2 && parsed.points[1].nav === 3400.5,
+          JSON.stringify(parsed));
+    check('指数 K 线日期 → 北京时间零点时间戳（与净值点同口径）',
+          parsed.points[0].ts === Date.UTC(2024, 0, 2) - 8 * 3600 * 1000,
+          String(parsed && parsed.points[0].ts));
+    check('非法 / 空数据返回 null（不抛错）',
+          box.parseIndexKline('not json', '000300') === null &&
+          box.parseIndexKline(JSON.stringify({ data: { klines: [] } }), '000300') === null);
+    check('服务端 secid 规则：399xxx → 深市 0.，其余 → 沪市 1.',
+          /\(\/\^\(399\|899\)\/\.test\(code\) \? '0\.' : '1\.'\) \+ code/.test(serverSrc));
+    check('服务端代理地址指向 push2his.eastmoney.com（白名单 *.eastmoney.com 内）',
+          serverSrc.indexOf('https://push2his.eastmoney.com/api/qt/stock/kline/get') >= 0);
+    const badIdx = await req('GET', '/api/index/kline?code=abc');
+    check('/api/index/kline 代码校验 → 400', badIdx.status === 400, 'status=' + badIdx.status);
+  }
+
   console.log('\n【2b】写入前快照');
   const backupDir = path.join(TMP, 'backups');
   const snaps = fs.existsSync(backupDir) ? fs.readdirSync(backupDir).filter((f) => f.indexOf('records-') === 0) : [];

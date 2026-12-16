@@ -53,6 +53,12 @@ const FUND_DETAIL = {
   }
 };
 const SEARCH_RESULT = { ok: true, data: [{ code: '110022', name: '易方达消费行业股票' }] };
+// v2.17：模拟指数日 K（成立以来最大回撤 = -25%：1.0 → 2.0 → 1.5）
+const IDX_POINTS = [
+  { ts: d('2024-01-02'), nav: 1.0 },
+  { ts: d('2024-06-03'), nav: 2.0 },
+  { ts: d('2024-12-02'), nav: 1.5 }
+];
 
 /* ---------- 捕获运行时错误 ---------- */
 const errors = [];
@@ -112,6 +118,14 @@ function makeFetch(storeRef, navRef) {
       return Promise.resolve(jsonRes({
         ok: true,
         data: Object.assign({}, FUND_DETAIL.data, { code: reqCode })
+      }));
+    }
+    if (u.indexOf('/api/index/kline') === 0) {
+      const cm = u.match(/code=(\d+)/);
+      const reqCode = cm ? cm[1] : '000300';
+      return Promise.resolve(jsonRes({
+        ok: true,
+        data: { code: reqCode, name: '测试指数' + reqCode, points: IDX_POINTS }
       }));
     }
     return Promise.resolve(jsonRes({ ok: false, error: '未模拟的接口: ' + u }));
@@ -198,16 +212,19 @@ function wait(ms) {
     check('行可拖拽（手动排序模式）', fundRows[0].getAttribute('draggable') === 'true');
   }
   const fundHead = doc.querySelector('#fundTable thead');
-  check('表头含「相较于前次买入 / 前次卖出」与最大回撤列',
+  check('表头含「相较于前次买入 / 前次卖出」「最大回撤」与「建议买卖」列',
         !!fundHead && fundHead.textContent.indexOf('相较于前次买入') >= 0 &&
         fundHead.textContent.indexOf('相较于前次卖出') >= 0 &&
-        fundHead.textContent.indexOf('成立以来最大回撤') >= 0,
-        fundHead ? fundHead.textContent.slice(0, 80) : 'null');
-  check('表头含「顾比信号」列',
-        !!fundHead && fundHead.textContent.indexOf('顾比信号') >= 0,
+        fundHead.textContent.indexOf('最大回撤') >= 0 &&
+        fundHead.textContent.indexOf('建议买卖') >= 0 &&
+        !!doc.querySelector('#fundBody select[data-mdd-code]'),
         fundHead ? fundHead.textContent.slice(0, 120) : 'null');
-  check('表头含「净值日期」列（位于笔数与相较于前次买入之间）',
-        !!fundHead && fundHead.textContent.indexOf('净值日期') > fundHead.textContent.indexOf('笔数') &&
+  check('表头已删除「笔数」与「顾比信号」列',
+        !!fundHead && fundHead.textContent.indexOf('笔数') < 0 &&
+        fundHead.textContent.indexOf('顾比信号') < 0,
+        fundHead ? fundHead.textContent.slice(0, 120) : 'null');
+  check('表头含「净值日期」列（位于基金与相较于前次买入之间）',
+        !!fundHead && fundHead.textContent.indexOf('净值日期') > fundHead.textContent.indexOf('基金') &&
         fundHead.textContent.indexOf('净值日期') < fundHead.textContent.indexOf('相较于前次买入'),
         fundHead ? fundHead.textContent.slice(0, 120) : 'null');
   check('表头不再出现「浮动盈亏」', !!fundHead && fundHead.textContent.indexOf('浮动盈亏') < 0);
@@ -220,8 +237,11 @@ function wait(ms) {
           !!buyCell && /[-+]?\d+(\.\d+)?%/.test(buyCell.textContent), buyCell ? buyCell.textContent : 'null');
     check('「相较于前次卖出」列有涨跌幅数值',
           !!sellCell && /[-+]?\d+(\.\d+)?%/.test(sellCell.textContent), sellCell ? sellCell.textContent : 'null');
-    const gmmaCell = fundRows.length ? fundRows[0].querySelector('[data-label="顾比信号"]') : null;
-    check('行含「顾比信号」单元格', !!gmmaCell, gmmaCell ? 'ok' : 'missing');
+    const sigCell = fundRows.length ? fundRows[0].querySelector('[data-label="建议买卖"]') : null;
+    check('行含「建议买卖」单元格', !!sigCell, sigCell ? sigCell.textContent.slice(0, 60) : 'missing');
+    check('行不再含「笔数」「顾比信号」单元格',
+          !doc.querySelector('#fundBody [data-label="笔数"]') &&
+          !doc.querySelector('#fundBody [data-label="顾比信号"]'));
     // 净值日期列：应为 YYYY-MM-DD，且等于净值缓存最后一点的日期
     const navDateCell = fundRows.length ? fundRows[0].querySelector('[data-label="净值日期"]') : null;
     const navPts = (navRef.funds['110022'] && navRef.funds['110022'].points) || [];
@@ -260,7 +280,8 @@ function wait(ms) {
             !/落后于最近应公布的交易日/.test(navDateSpan ? navDateSpan.getAttribute('title') || '' : 'ok'),
             navDateSpan ? navDateSpan.getAttribute('title') : 'ok');
     }
-    check('列数已扩展为 10 列（净值日期 + 当前回撤）', cells.length === 10, 'cells=' + cells.length);
+    check('列数为 9 列（基金 · 净值日期 · 较前次买入 · 较前次卖出 · 最大回撤 · 当前回撤 · 建议买卖 · 操作 + 拖拽）',
+          cells.length === 9, 'cells=' + cells.length);
     const curDdCell = fundRows.length ? fundRows[0].querySelector('[data-label="当前回撤"]') : null;
     check('行含「当前回撤」单元格且为百分比',
           !!curDdCell && /[-+]?\d+(\.\d+)?%/.test(curDdCell.textContent),
@@ -388,19 +409,22 @@ function wait(ms) {
   console.log('\n【1d】表头排序（含最大回撤回归）');
 
   {
-    const sortTh = doc.querySelector('#fundTable th[data-sort="mdd"]');
-    check('「最大回撤」表头可排序（data-sort=mdd）', !!sortTh);
+    // v2.17：「最大回撤」改为每行各自的参照下拉（默认自身），不再参与排序；「相较于前次买入/卖出」仍可排序
+    check('「最大回撤」每行带参照下拉（data-mdd-code）、表头无 data-sort=mdd',
+          !!doc.querySelector('#fundBody select[data-mdd-code]') && !doc.querySelector('#fundTable th[data-sort="mdd"]'));
+    const sortTh = doc.querySelector('#fundTable th[data-sort="vsSell"]');
+    check('「相较于前次卖出」表头可排序（data-sort=vsSell）', !!sortTh);
     if (sortTh) {
-      // 降序
+      const arrowHost = sortTh;
       sortTh.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       await wait(200);
-      check('点击最大回撤后进入降序排序',
-            !!(storeRef.data && storeRef.data.fundSort && storeRef.data.fundSort.key === 'mdd' &&
+      check('点击后可排序（key=vsSell / desc）',
+            !!(storeRef.data && storeRef.data.fundSort && storeRef.data.fundSort.key === 'vsSell' &&
                storeRef.data.fundSort.dir === 'desc'),
             storeRef.data ? JSON.stringify(storeRef.data.fundSort) : 'no store');
       check('降序箭头已标记',
-            sortTh.querySelector('.sort-arrow').textContent === '▼',
-            sortTh.querySelector('.sort-arrow').textContent);
+            arrowHost.querySelector('.sort-arrow').textContent === '▼',
+            arrowHost.querySelector('.sort-arrow').textContent);
       check('排序模式下行不再可拖拽',
             doc.querySelector('#fundBody tr').getAttribute('draggable') !== 'true');
 
@@ -408,7 +432,7 @@ function wait(ms) {
       sortTh.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       await wait(200);
       check('再点切换为升序',
-            !!(storeRef.data && storeRef.data.fundSort && storeRef.data.fundSort.key === 'mdd' &&
+            !!(storeRef.data && storeRef.data.fundSort && storeRef.data.fundSort.key === 'vsSell' &&
                storeRef.data.fundSort.dir === 'asc'),
             storeRef.data ? JSON.stringify(storeRef.data.fundSort) : 'no store');
 
@@ -528,26 +552,46 @@ function wait(ms) {
             ' expect=' + expect.toFixed(2));
     }
 
-    // ---- 回撤图悬停：十字准线 + 浮层 ----
+    // ---- v2.17：回撤图上的买卖点 ----
+    check('回撤图绘制了买卖点标记（data-dd-marker）',
+          !!ddSvg && ddSvg.querySelectorAll('[data-dd-marker]').length > 0,
+          'markers=' + (ddSvg ? ddSvg.querySelectorAll('[data-dd-marker]').length : 0));
+    check('回撤图买卖点与净值图同日（有买入红圆点与卖出橙菱形）',
+          !!ddSvg && !!ddSvg.querySelector('circle[data-dd-marker="buy"]'));
+
+    // ---- 回撤图悬停：与净值图联动（同一套准线与浮层） ----
     {
       const dd = doc.getElementById('ddSvg');
+      const chartEl = doc.getElementById('chartSvg');
       const pop = doc.getElementById('popup');
+      chartEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 320, right: 900, bottom: 320 });
       dd.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 150, right: 900, bottom: 150 });
       dd.dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true, clientX: 450, clientY: 75 }));
       await wait(80);
-      check('回撤图悬停显示浮层', !!pop && (pop.getAttribute('class') || '').indexOf('show') >= 0,
+      check('回撤图悬停显示统一浮层', !!pop && (pop.getAttribute('class') || '').indexOf('show') >= 0,
             pop ? pop.getAttribute('class') : 'null');
       const h = pop ? pop.textContent : '';
-      check('浮层含日期 / 单位净值 / 区间内最高 / 该日回撤',
-            h.indexOf('日期') >= 0 && h.indexOf('单位净值') >= 0 &&
-            h.indexOf('区间内最高') >= 0 && h.indexOf('该日回撤') >= 0, h.slice(0, 120));
-      check('浮层回撤为负值百分比', /-\d+\.\d+%/.test(h), h.slice(-40));
+      check('统一浮层含 日期 / 单位净值 / 最大回撤 / 较上次买入 / 较上次卖出',
+            h.indexOf('日期') >= 0 && h.indexOf('单位净值') >= 0 && h.indexOf('最大回撤') >= 0 &&
+            h.indexOf('较上次买入') >= 0 && h.indexOf('较上次卖出') >= 0, h.slice(0, 160));
+      check('浮层最大回撤为负值百分比', /最大回撤-\d+\.\d+%/.test(h.replace(/\s+/g, '')), h.slice(-60));
       check('回撤图十字准线已显示',
             !!dd.querySelector('#ddXhair') && dd.querySelector('#ddXhair').style.display !== 'none');
+      check('净值图十字准线同步显示（两图联动）',
+            !!doc.querySelector('#chartSvg #xhair') &&
+            doc.querySelector('#chartSvg #xhair').style.display !== 'none');
+      const ddDot = dd.querySelector('#ddXhairDot');
+      const navDot = doc.querySelector('#chartSvg #xhairDot');
+      check('两图准线横坐标同步（同一交易日）',
+            !!ddDot && !!navDot &&
+            ddDot.getAttribute('cx') === navDot.getAttribute('cx'),
+            'dd=' + (ddDot ? ddDot.getAttribute('cx') : 'null') + ' nav=' + (navDot ? navDot.getAttribute('cx') : 'null'));
       dd.dispatchEvent(new window.MouseEvent('mouseleave', { bubbles: true }));
       await wait(50);
-      check('移出回撤图后浮层隐藏',
-            (pop.getAttribute('class') || '').indexOf('show') < 0, pop.getAttribute('class'));
+      check('移出回撤图后浮层与两图准线都隐藏',
+            (pop.getAttribute('class') || '').indexOf('show') < 0 &&
+            dd.querySelector('#ddXhair').style.display === 'none' &&
+            doc.querySelector('#chartSvg #xhair').style.display === 'none');
     }
 
     // ---- 切换区间：回撤图说明与表格「当前回撤」同步重算 ----
@@ -579,6 +623,75 @@ function wait(ms) {
       // 复原，避免影响后续断言
       doc.querySelector('.range-btn[data-range="all"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       await wait(200);
+    }
+  }
+
+  /* ---- v2.17：每基金各自「最大回撤」参照 · 建议买卖（顾比只看 1 个月） ---- */
+  {
+    const rowSel = () => doc.querySelector('#fundBody tr[data-code="110022"] select[data-mdd-code="110022"]');
+    const valText = () => {
+      const c = doc.querySelector('#fundBody tr[data-code="110022"] [data-label="最大回撤"]');
+      return c ? c.textContent : '';
+    };
+    const firstSel = rowSel();
+    check('每行「最大回撤」参照下拉默认「自身」', !!firstSel && firstSel.value === 'self',
+          firstSel ? firstSel.value : 'missing');
+
+    const ptsAll = (navRef.funds['110022'] && navRef.funds['110022'].points) || [];
+    let mx = -Infinity, ddMin = 0;
+    for (let i = 0; i < ptsAll.length; i++) {
+      if (ptsAll[i].nav > mx) mx = ptsAll[i].nav;
+      ddMin = Math.min(ddMin, (ptsAll[i].nav - mx) / mx * 100);
+    }
+    check('默认「最大回撤」= 该基金自身成立以来最大回撤',
+          Math.abs(parseFloat(valText()) - ddMin) < 0.05, 'cell=' + valText().slice(0, 24) + ' expect=' + ddMin.toFixed(2));
+
+    const sigCell0 = doc.querySelector('#fundBody tr[data-code="110022"] [data-label="建议买卖"]');
+    const sigTxt = sigCell0 ? sigCell0.textContent : '';
+    check('建议买卖含「顾比看多 / 顾比看空 / 顾比观望」之一', /顾比(看多|看空|观望)/.test(sigTxt), sigTxt.slice(0, 80));
+    check('建议买卖不再出现「金叉 / 死叉」', sigTxt.indexOf('金叉') < 0 && sigTxt.indexOf('死叉') < 0, sigTxt);
+
+    // 改选指数 000300 → 拉取指数（模拟）+ 该行最大回撤变为指数值 -25%
+    const selNow = rowSel();
+    selNow.value = 'idx:000300';
+    selNow.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(450);
+    check('参照改为指数后按基金持久化',
+          !!(storeRef.data && storeRef.data.mddRefs && storeRef.data.mddRefs['110022'] === 'idx:000300'),
+          storeRef.data ? JSON.stringify(storeRef.data.mddRefs) : 'no store');
+    check('改选指数后该行最大回撤 = 指数成立以来最大回撤（-25.00%）',
+          valText().indexOf('-25.00%') >= 0, valText().slice(0, 40));
+    check('下拉回显选中项为指数', !!rowSel() && rowSel().value === 'idx:000300',
+          rowSel() ? rowSel().value : 'missing');
+
+    // 改回自身
+    const sel2 = rowSel();
+    sel2.value = 'self';
+    sel2.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(450);
+    check('改回「自身」后 mddRefs 清空、数值恢复自身回撤',
+          !!(storeRef.data && storeRef.data.mddRefs && !storeRef.data.mddRefs['110022']) &&
+          Math.abs(parseFloat(valText()) - ddMin) < 0.05, valText().slice(0, 40));
+
+    // 建议买卖信号：忽略 / 恢复
+    const chip = doc.querySelector('#fundBody tr[data-code="110022"] .sig .sig-x[data-act="sig-dismiss"]');
+    check('存在可忽略的「建议买卖」信号（× 按钮）', !!chip);
+    if (chip) {
+      const key = chip.getAttribute('data-key');
+      chip.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(400);
+      check('点击 × 后写入 signalDismissed 并变为已忽略（可恢复）',
+            !!(storeRef.data && storeRef.data.signalDismissed && storeRef.data.signalDismissed[key]) &&
+            !!doc.querySelector('#fundBody tr[data-code="110022"] .sig.is-off .sig-x[data-act="sig-restore"]'),
+            JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
+      const restore = doc.querySelector('#fundBody tr[data-code="110022"] .sig.is-off .sig-x[data-act="sig-restore"]');
+      if (restore) {
+        restore.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        await wait(400);
+        check('点 ↺ 后恢复显示（忽略记录已清除）',
+              !(storeRef.data.signalDismissed && storeRef.data.signalDismissed[key]),
+              JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
+      }
     }
   }
 
