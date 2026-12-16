@@ -284,7 +284,7 @@ function rmrf(p) {
       mddRefs: {
         '110022': 'idx:000300',      // 有效：A 股指数
         '110026': '161725',          // 有效：引用列表里的基金
-        '161725': 'current',         // 有效：当前基金
+        '161725': 'current',         // 旧版「当前基金」已下线 → 归一为 self
         '000001': 'self',            // 有效：显式选自身（覆盖自动匹配，v2.17.2 起保留）
         'abc': 'idx:000300',         // 非 6 位基金代码键 → 丢弃
         '__proto__': 'idx:000300',   // 危险键 → 丢弃
@@ -295,8 +295,8 @@ function rmrf(p) {
     check('保存 mddRefs / signalDismissed（不报错）', saveRefs.status === 200, 'status=' + saveRefs.status);
     const g11 = await req('GET', '/api/store');
     const refs = g11.json.data.mddRefs || {};
-    check('mddRefs 按基金分别保留（指数 / 基金代码 / current 均原样读回）',
-          refs['110022'] === 'idx:000300' && refs['110026'] === '161725' && refs['161725'] === 'current',
+    check('mddRefs 按基金分别保留（指数 / 基金代码原样读回；旧版 current 归一为 self）',
+          refs['110022'] === 'idx:000300' && refs['110026'] === '161725' && refs['161725'] === 'self',
           JSON.stringify(refs));
     check('mddRefs 归一：非 6 位键 / 危险键丢弃；显式 self 与非法值归一为 self 后保留（覆盖自动匹配用）',
           refs['000001'] === 'self' && refs['999999'] === 'self' &&

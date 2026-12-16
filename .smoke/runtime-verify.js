@@ -663,6 +663,10 @@ function wait(ms) {
     const firstSel = rowSel();
     check('每行「最大回撤」参照下拉默认「自身」', !!firstSel && firstSel.value === 'self',
           firstSel ? firstSel.value : 'missing');
+    check('「最大回撤」下拉不再有「当前基金」这一行（无 value=current 选项）',
+          Array.from(doc.querySelectorAll('#fundBody select[data-mdd-code]')).every((s) =>
+            !s.querySelector('option[value="current"]') && s.textContent.indexOf('当前基金') < 0),
+          firstSel ? firstSel.options.length + ' options' : 'missing');
 
     const ptsAll = (navRef.funds['110022'] && navRef.funds['110022'].points) || [];
     let mx = -Infinity, ddMin = 0;
@@ -711,6 +715,40 @@ function wait(ms) {
         adviceEl.textContent.indexOf('操作建议') >= 0 && adviceEl.querySelectorAll('li').length >= 1,
         adviceEl ? adviceEl.textContent.slice(0, 140) : 'null');
   check('建议面板含免责说明', !!adviceEl && adviceEl.textContent.indexOf('不构成投资建议') >= 0);
+  {
+    const rulesEl = doc.getElementById('signalRules');
+    const rowEl = doc.getElementById('adviceRow');
+    const kids = rowEl ? Array.from(rowEl.children) : [];
+    check('顾比建议右侧存在「提醒买入卖出规则」卡片（DOM 紧跟 #gmmaAdvice）',
+          !!rulesEl && !!adviceEl && adviceEl.parentNode === rowEl && rulesEl.parentNode === rowEl &&
+          kids.indexOf(rulesEl) === kids.indexOf(adviceEl) + 1 &&
+          rulesEl.textContent.indexOf('提醒买入卖出规则') >= 0,
+          rulesEl ? rulesEl.textContent.slice(0, 100) : 'missing');
+    check('规则卡片列出四条来源（回撤1/3 · 较上次买入 · 较上次卖出 · 顾比方向）且无「近半年无买卖」旧条件',
+          !!rulesEl && rulesEl.textContent.indexOf('回撤1/3') >= 0 &&
+          rulesEl.textContent.indexOf('较上次买入') >= 0 && rulesEl.textContent.indexOf('较上次卖出') >= 0 &&
+          rulesEl.textContent.indexOf('顾比看多') >= 0 && rulesEl.textContent.indexOf('顾比看空') >= 0 &&
+          rulesEl.textContent.indexOf('近半年') < 0,
+          rulesEl ? rulesEl.textContent.slice(0, 160) : 'missing');
+    const noneBtn = doc.querySelector('#maModeGroup .range-btn[data-ma="none"]');
+    if (noneBtn) {
+      noneBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(150);
+      check('仅关闭顾比均线时：建议面板隐藏、规则卡片保留并占满整行',
+            adviceEl.classList.contains('hidden') && !!rulesEl &&
+            (rulesEl.getAttribute('class') || '').indexOf('hidden') < 0 &&
+            !!doc.getElementById('adviceRow') &&
+            doc.getElementById('adviceRow').classList.contains('no-advice'));
+      const gmmaBtnRestore = doc.querySelector('#maModeGroup .range-btn[data-ma="gmma"]');
+      if (gmmaBtnRestore) {
+        gmmaBtnRestore.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        await wait(150);
+      }
+      check('切回顾比均线后：建议面板恢复可见、规则卡片仍在其右（去掉 no-advice）',
+            !adviceEl.classList.contains('hidden') && !!doc.getElementById('adviceRow') &&
+            !doc.getElementById('adviceRow').classList.contains('no-advice'));
+    }
+  }
   check('顾比短期组带已绘制（青色）', !!doc.querySelector('#chartSvg path[fill="#22d3ee"]'));
   check('顾比长期组带已绘制（品红）', !!doc.querySelector('#chartSvg path[fill="#e879f9"]'));
 
@@ -1449,7 +1487,7 @@ function wait(ms) {
     check('深跌测试基金已加载为当前基金', doc.getElementById('metaCode').textContent === '888881',
           doc.getElementById('metaCode').textContent);
 
-    // 通过表单添加 300 天前的一笔买入（> 183 天 → 满足「近半年无买卖」）
+    // 添加一笔 300 天前的买入记录（规则①不再看近半年是否有买卖，仍应提示）
     doc.getElementById('recDate').value = ds(DEEP_PTS[0].ts);
     doc.getElementById('recAmount').value = '1000';
     doc.getElementById('btnAddRec').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -1458,7 +1496,7 @@ function wait(ms) {
     const rowOf = () => doc.querySelector('#fundBody tr[data-code="888881"]');
     const sigCell = rowOf() ? rowOf().querySelector('[data-label="建议买卖"]') : null;
     const sigText = sigCell ? sigCell.textContent : '';
-    check('深跌基金命中「买入·回撤1/3」（近半年无买卖 且 当前回撤 33.3% ≥ 33.3% 的 1/3）',
+    check('深跌基金命中「买入·回撤1/3」（当前回撤 33.3% ≥ 33.3% 的 1/3，无需近半年无买卖）',
           sigText.indexOf('买入') >= 0 && sigText.indexOf('回撤1/3') >= 0, sigText.slice(0, 80));
     check('深跌基金同时命中「买入·较上次买入」（较上次买入 -20% ≥ 33.3% 的 1/6）',
           sigText.indexOf('较上次买入') >= 0, sigText.slice(0, 80));

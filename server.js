@@ -291,12 +291,13 @@ function normalizeDismissedTodos(obj) {
 
 /**
  * 「最大回撤」参照归一（v2.17 / v2.17.2）：
- *   'self' 显式选「自身」（覆盖自动匹配）/ 'current' 当前基金 / 6 位基金代码 / 'idx:代码'
+ *   'self' 显式选「自身」（覆盖自动匹配）/ 6 位基金代码 / 'idx:代码'
  *   （代码 = 6 位 A 股指数或 INDEX 表里的海外指数如 NDX / INX）；其余回退 'self'
+ *   （旧版下拉里的 'current' 已下线，按非法值回退为 'self'）
  */
 function normalizeMddRef(v) {
   const s = String(v == null ? '' : v).slice(0, 20);
-  if (s === 'self' || s === 'current') return s;
+  if (s === 'self') return s;
   if (FUND_CODE_RE.test(s)) return s;
   const ix = /^idx:([A-Za-z0-9]{1,12})$/.exec(s);
   if (ix && (/^\d{6}$/.test(ix[1]) || INDEX_KLINE_SOURCES[ix[1]])) return s;

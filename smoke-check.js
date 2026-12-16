@@ -2114,9 +2114,11 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
   ok('参照按基金各自保存：state.mddRefs（持久化字段）',
      /mddRefs: \{\}/.test(html) && /mddRefs: state\.mddRefs/.test(html) &&
      /state\.mddRefs = normalizeMddRefs\(data\.mddRefs\)/.test(html));
-  ok('参照支持 自身 / 当前基金 / 列表基金 / 指数登记表（带代码）/ 手输指数代码',
+  ok('参照支持 自身 / 列表基金 / 指数登记表（带代码）/ 手输指数代码（已去掉「当前基金」选项）',
      /function\s+mddRefOptionsHtml\s*\(/.test(html) && /value="self"/.test(html) &&
-     /value="current"/.test(html) && /'idx:' \+ ix\.code/.test(html) &&
+     !/value="current"/.test(extract('mddRefOptionsHtml') || '') &&
+     !/当前基金/.test(extract('mddRefOptionsHtml') || '') &&
+     /'idx:' \+ ix\.code/.test(html) &&
      /INDEX_REGISTRY\.length/.test(html) && /__custom__/.test(html) &&
      /var INDEX_REGISTRY = \[/.test(html));
   ok('指数选项展示「名称（代码）」', /ix\.name\) \+ '（' \+ escapeHtml\(ix\.code\) \+ '）<\/option>'/.test(html));
@@ -2130,6 +2132,20 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
      /mddRefKey\(code\)/.test(html));
   ok('指数参照按基金逐个自动拉取（ensureIndexDataIfNeeded 遍历 mddRefKey，含自动匹配的）',
      /var k = mddRefKey\(codes\[i\]\)/.test(html) && /for \(var ic in want\)/.test(html));
+  ok('顾比建议右侧新增「提醒买入卖出规则」卡片（#signalRules 紧跟 #gmmaAdvice，并排两列）',
+     /id="adviceRow"/.test(html) && /id="signalRules"/.test(html) &&
+     html.indexOf('id="adviceRow"') > html.indexOf('id="chartLegend"') &&
+     html.indexOf('id="gmmaAdvice"') < html.indexOf('id="signalRules"') &&
+     /\.advice-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/.test(html) &&
+     /\.advice-row\.no-advice\s*\{[^}]*grid-template-columns:\s*1fr/.test(html));
+  ok('规则卡片内容：回撤1/3（不含「近半年无买卖」）/ 较上次买入 / 较上次卖出 / 顾比看多·看空',
+     /当前回撤 ≥ 最大回撤 × 1\/3/.test(html) &&
+     /最新净值较上次买入下跌 ≥ 最大回撤 × 1\/6/.test(html) &&
+     /最新净值较上次卖出上涨 ≥ 最大回撤 × 1\/6/.test(html) &&
+     /最近一次顾比交叉为金叉/.test(html) && /最近一次顾比交叉为死叉/.test(html) &&
+     html.indexOf('提醒买入卖出规则</span>') > html.indexOf('id="adviceRow"'));
+  ok('窄屏（≤760px）建议与规则卡片改为上下排列',
+     /@media \(max-width: 760px\)[\s\S]*?\.advice-row\s*\{[^}]*grid-template-columns:\s*1fr/.test(html));
   ok('建议买卖信号可忽略 / 恢复（signalDismissed 持久化 + × / ↺ 按钮）',
      /function\s+toggleSignalDismiss\s*\(/.test(html) && /data-act="sig-dismiss"/.test(html) &&
      /data-act="sig-restore"/.test(html) && /signalDismissed: state\.signalDismissed/.test(html) &&
@@ -2150,8 +2166,8 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
       (extract('isValidIndexCode') || 'function isValidIndexCode(){return false;}') + '\n' +
       (extract('normalizeMddRef') || '') + '\n' + (extract('normalizeMddRefs') || '');
     const box = new Function(src + '\nreturn { normalizeMddRef, normalizeMddRefs, isValidIndexCode };')();
-    ok('normalizeMddRef：self / current / 基金代码 / idx:A股6位 / idx:海外(NDX/INX) 均保留',
-       box.normalizeMddRef('self') === 'self' && box.normalizeMddRef('current') === 'current' &&
+    ok('normalizeMddRef：self / 基金代码 / idx:A股6位 / idx:海外(NDX/INX) 均保留；旧版 current 回退 self',
+       box.normalizeMddRef('self') === 'self' && box.normalizeMddRef('current') === 'self' &&
        box.normalizeMddRef('110022') === '110022' && box.normalizeMddRef('idx:000300') === 'idx:000300' &&
        box.normalizeMddRef('idx:NDX') === 'idx:NDX' && box.normalizeMddRef('idx:INX') === 'idx:INX');
     ok('normalizeMddRef：非法输入回退 self（含未登记的海外指数代码）',
@@ -2161,9 +2177,9 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
       '110022': 'idx:000300', '110026': '161725', '161725': 'current',
       '000001': 'self', 'abc': 'idx:000300', '999999': 'garbage'
     });
-    ok('normalizeMddRefs：只保留 6 位基金代码键；显式 self 保留（覆盖自动匹配）、非法值归一为 self',
+    ok('normalizeMddRefs：只保留 6 位基金代码键；显式 self 保留（覆盖自动匹配）、current / 非法值归一为 self',
        refs['110022'] === 'idx:000300' && refs['110026'] === '161725' &&
-       refs['161725'] === 'current' && refs['000001'] === 'self' &&
+       refs['161725'] === 'self' && refs['000001'] === 'self' &&
        refs['999999'] === 'self' && refs['abc'] === undefined &&
        Object.keys(refs).length === 5, JSON.stringify(refs));
     ok('normalizeMddRefs：非对象输入安全返回空表',
@@ -2228,27 +2244,30 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
   {
     const src =
       'var MS_DAY = 24 * 3600 * 1000;\n' +
-      'var SIGNAL_CFG = { noTradeDays: 183, mddBuyRatio: 1 / 3, vsBuyRatio: 1 / 6, vsSellRatio: 1 / 6 };\n' +
+      'var SIGNAL_CFG = { mddBuyRatio: 1 / 3, vsBuyRatio: 1 / 6, vsSellRatio: 1 / 6 };\n' +
       (extract('fmtPct') || '') + '\n' +
       (extract('buildSignals') || 'function buildSignals(){return [];}');
     const box = new Function(src + '\nreturn { buildSignals: buildSignals };')();
     const NOW = 1790000000000;
-    const base = { navTs: 1000, lastTradeTs: null, curDd: null, vsBuy: null, vsSell: null, gmma1M: null };
+    const base = { navTs: 1000, curDd: null, vsBuy: null, vsSell: null, gmma1M: null };
     const withV = (o) => Object.assign({}, base, o);
 
+    ok('不再保留「近半年无买卖」阈值（SIGNAL_CFG 无 noTradeDays）',
+       !/noTradeDays/.test(html) && !/近半年无买卖/.test(html));
     ok('无净值 → 无信号', box.buildSignals('110022', { navTs: null }, -30, NOW).length === 0);
 
     const sA = box.buildSignals('110022', withV({ curDd: -10 }), -30, NOW);
-    ok('规则①近半年无买卖 且 当前回撤 -10% ≥ 最大回撤 30% 的 1/3 → 买入·回撤1/3',
+    ok('规则①当前回撤 -10% ≥ 最大回撤 30% 的 1/3 → 买入·回撤1/3（无需近半年无买卖）',
        sA.length === 1 && sA[0].side === 'buy' && sA[0].label === '回撤1/3' &&
-       sA[0].key === 'sig:buy:mdd3:110022', JSON.stringify(sA));
+       sA[0].key === 'sig:buy:mdd3:110022' && sA[0].tip.indexOf('当前回撤') >= 0 &&
+       sA[0].tip.indexOf('近半年') < 0, JSON.stringify(sA));
     ok('规则①边界：当前回撤 -9.9% 未达 1/3 → 不提示',
        box.buildSignals('110022', withV({ curDd: -9.9 }), -30, NOW).length === 0);
     ok('规则①边界：正好等于 1/3（-10%）→ 提示',
        box.buildSignals('110022', withV({ curDd: -10 }), -30, NOW).length === 1);
-    ok('规则①：近半年内有买卖 → 不提示',
-       box.buildSignals('110022', withV({ curDd: -20, lastTradeTs: NOW - 10 * 86400000 }), -30, NOW).length === 0);
-    ok('规则①：超过半年（184 天）前的买卖视为无买卖 → 提示',
+    ok('规则①：近半年内有买卖（lastTradeTs 为近期）仍提示，不受交易记录影响',
+       box.buildSignals('110022', withV({ curDd: -20, lastTradeTs: NOW - 10 * 86400000 }), -30, NOW).length === 1);
+    ok('规则①：超过半年（184 天）前的买卖同样提示',
        box.buildSignals('110022', withV({ curDd: -20, lastTradeTs: NOW - 184 * 86400000 }), -30, NOW).length === 1);
 
     const sB = box.buildSignals('110022', withV({ vsBuy: -5, buyDate: '2026-01-01' }), -30, NOW);
