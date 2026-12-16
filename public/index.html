@@ -759,9 +759,9 @@ th.num { text-align: right; }
             <th class="num" style="width: 82px; text-align: center;" title="该基金净值数据更新到的最后一个交易日；未加载净值时留空。标橙色 = 落后于最近应公布的交易日（交易日 19:00 后即以当天为基准），可点「更新」重新拉取">净值日</th>
             <th class="num sortable" data-sort="vsBuy" style="width: 92px; text-align: center;" title="最新净值相对最后一次买入净值的涨跌幅（含分红）；无买入记录时留空">较前次买入<span class="sort-arrow" data-arrow="vsBuy"></span></th>
             <th class="num sortable" data-sort="vsSell" style="width: 92px; text-align: center;" title="最新净值相对最后一次卖出净值的涨跌幅（含分红）；无卖出记录时留空">较前次卖出<span class="sort-arrow" data-arrow="vsSell"></span></th>
-            <th class="num" style="width: 132px; text-align: center;" title="每只基金各自设置参照（默认「自身」）：可在该行下拉改选其它基金或指数。数值 = 该参照的成立以来最大回撤，同时作为该行「建议买卖」的阈值基数">最大回撤</th>
+            <th class="num" style="width: 132px; text-align: center;" title="每只基金各自设置参照（默认「自身」）：可在该行下拉改选其它基金或指数。数值 = 该参照的成立以来最大回撤，同时与最大涨幅一起作为该行「建议买卖」的阈值参照">最大回撤</th>
             <th class="num" style="width: 92px; text-align: center;" title="最新净值相对所选区间内最高点的回撤（随图表区间变化）；最新净值即区间最高点时为 0">当前回撤</th>
-            <th class="num" style="width: 196px; text-align: center;" title="① 当前回撤 ≥ 最大回撤×1/3 → 买入；② 较上次买入下跌 ≥ 最大回撤×1/6 → 买入；③ 较上次卖出上涨 ≥ 最大回撤×1/6 → 卖出；④ 顾比方向（只看最近 1 个月：金叉→看多 / 死叉→看空 / 无交叉→观望）。买卖信号可同时出现，各标来源；点 × 忽略、点 ↺ 恢复">建议买卖</th>
+            <th class="num" style="width: 196px; text-align: center;" title="① 本轮回撤期间无买入且当前回撤 ≥ 最大回撤×1/3 → 买入；② 较上次买入下跌 ≥ 最大回撤×1/6 → 买入；③ 本轮上涨期间无卖出且当前上涨 ≥ 最大涨幅×1/3 → 卖出；④ 较上次卖出上涨 ≥ 最大涨幅×1/6 → 卖出；⑤ 顾比方向与「顾比均线 · 操作建议」一致（买入→看多；卖出/减仓→看空；持有/观望不提醒）。买卖信号可同时出现，各标来源；点 × 忽略、点 ↺ 恢复">建议买卖</th>
             <th class="num" style="width: 230px; text-align: center;">操作</th>
           </tr>
         </thead>
@@ -862,13 +862,13 @@ th.num { text-align: right; }
       <div class="signal-rules" id="signalRules">
         <div class="advice-head"><span>提醒买入卖出规则</span></div>
         <ul class="rules-list">
-          <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">回撤1/3</span></span>当前回撤 ≥ 最大回撤 × 1/3</li>
+          <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">回撤1/3</span></span>本轮回撤期间没有买入，且当前回撤 ≥ 最大回撤 × 1/3</li>
           <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">较上次买入</span></span>最新净值较上次买入下跌 ≥ 最大回撤 × 1/6</li>
-          <li><span class="sig sig-sell"><b>卖出</b><span class="sig-src">较上次卖出</span></span>最新净值较上次卖出上涨 ≥ 最大回撤 × 1/6</li>
-          <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">顾比看多</span></span>近 1 个月（22 个交易日）最近一次顾比交叉为金叉</li>
-          <li><span class="sig sig-sell"><b>卖出</b><span class="sig-src">顾比看空</span></span>近 1 个月（22 个交易日）最近一次顾比交叉为死叉</li>
+          <li><span class="sig sig-sell"><b>卖出</b><span class="sig-src">上涨1/3</span></span>本轮上涨期间没有卖出，且当前上涨 ≥ 最大涨幅 × 1/3</li>
+          <li><span class="sig sig-sell"><b>卖出</b><span class="sig-src">较上次卖出</span></span>最新净值较上次卖出上涨 ≥ 最大涨幅 × 1/6</li>
+          <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">顾比看多</span></span><span class="sig sig-sell"><b>卖出</b><span class="sig-src">顾比看空</span></span>与「顾比均线 · 操作建议」一致：建议买入→看多，建议卖出 / 减仓→看空，持有 / 观望不提醒</li>
         </ul>
-        <div class="advice-note">「最大回撤」= 该基金「最大回撤」列所选参照（自身 / 列表基金 / 指数）；「当前回撤」按图表所选区间计算。多条可同时命中；顾比无交叉或历史不足 60 个交易日不提示；点 × 忽略后，净值更新再重新评估。</div>
+        <div class="advice-note">「最大回撤 / 最大涨幅」= 该基金「最大回撤」列所选参照（自身 / 列表基金 / 指数）成立以来的最大回撤 / 最大涨幅；「当前回撤 / 当前上涨」按图表所选区间计算；回撤 / 上涨期间指从本轮最高 / 最低净值日起。多条可同时命中；点 × 忽略后，净值更新再重新评估。</div>
       </div>
     </div>
   </div>
@@ -1132,9 +1132,10 @@ function autoIndexCodeForName(name) {
 
 /** 建议买卖阈值（分母口径见 buildSignals 注释） */
 var SIGNAL_CFG = {
-  mddBuyRatio: 1 / 3,    // 当前回撤 ≥ 最大回撤 × 1/3 → 买入（不看近期交易记录）
+  mddBuyRatio: 1 / 3,    // 当前回撤 ≥ 最大回撤 × 1/3，且本轮回撤期间无买入 → 买入
+  mupSellRatio: 1 / 3,   // 当前上涨 ≥ 最大涨幅 × 1/3，且本轮上涨期间无卖出 → 卖出
   vsBuyRatio: 1 / 6,     // 较上次买入下跌 ≥ 最大回撤 × 1/6 → 买入
-  vsSellRatio: 1 / 6     // 较上次卖出上涨 ≥ 最大回撤 × 1/6 → 卖出
+  vsSellRatio: 1 / 6     // 较上次卖出上涨 ≥ 最大涨幅 × 1/6 → 卖出
 };
 
 /** 指数代码 → 登记表条目（查不到返回 null） */
@@ -2182,11 +2183,9 @@ function findGmmaCrosses(points, gmma, fromIdx, toIdx) {
 /** 顾比信号窗口（交易日）：最近 N 个交易日内出现金叉/死叉即在列表标记 */
 var GMMA_SIGNAL_WINDOW = 10;
 
-/** 顾比「看多 / 看空 / 观望」判定窗口（交易日）：约 1 个月，只看这 1 个月内的金叉/死叉（v2.17） */
-var GMMA_VIEW_WINDOW = 22;
-
 /**
- * 检测基金最近 GMMA_SIGNAL_WINDOW 个交易日内的顾比均线金叉/死叉（列表提示列用）。
+ * 检测基金最近 GMMA_SIGNAL_WINDOW 个交易日内的顾比均线金叉/死叉计数（窗口交叉统计工具；
+ * v2.19 起列表「顾比看多 / 看空」改用 gmmaDirFromAdvice(analyzeGmmaAt(...))，不再用它判方向）。
  * 窗口 = 净值序列的最后 N 个交易日（idx ∈ [n−N, n−1]）；历史不足（交叉需 ≥ 61 个点）
  * 或窗口内无交叉时返回 null，否则返回窗口内的计数汇总：
  *   { golden, death, count, last, lastGolden, lastDeath }
@@ -2220,27 +2219,20 @@ function gmmaRecentCross(fund, days, gmmaPre) {
 }
 
 /**
- * 顾比方向判断（纯函数，v2.17.1 列表「建议买卖」列用）：只看最近 1 个月（约 22 个交易日）的数据
- *   - 窗口内最后（最近）一次交叉是金叉 → 看多（买入）
- *   - 窗口内最后（最近）一次交叉是死叉 → 看空（卖出）
- *   - 窗口内没有交叉 → 观望，但「观望」只是没有买卖方向、不显示（返回 null）
- * 历史不足（顾比长期组需 ≥ 60 个交易日）也返回 null（不提示，避免用半截数据误判）
+ * 列表「顾比看多 / 顾比看空」方向（v2.19）：直接复用 analyzeGmmaAt() 对最新净值的
+ * 操作建议结论，保证与图表下方「顾比均线 · 操作建议」面板完全一致：
+ *   action=buy              → side='buy'，看多
+ *   action=sell / reduce    → side='sell'，看空（减仓同属看空方向）
+ *   action=hold / wait / none → null（不产生买入 / 卖出提醒）
+ * 不再单独看近 1 个月是否有金叉 / 死叉。
  */
-function gmmaView1M(fund, gmmaPre) {
-  var points = fund && fund.points;
-  if (!points || points.length <= GMMA_LONG_SEED_IDX) return null;
-  var recent = gmmaRecentCross(fund, GMMA_VIEW_WINDOW, gmmaPre);
-  if (!recent || !recent.last) return null;
-  if (recent.last.type === 'golden') {
-    return {
-      side: 'buy', label: '看多',
-      tip: '最近 1 个月内最近一次顾比交叉为金叉（' + toDateStr(recent.lastGolden) + '），看多'
-    };
-  }
-  return {
-    side: 'sell', label: '看空',
-    tip: '最近 1 个月内最近一次顾比交叉为死叉（' + toDateStr(recent.lastDeath) + '），看空'
-  };
+function gmmaDirFromAdvice(a) {
+  if (!a || !a.ok) return null;
+  var reason = a.reasons && a.reasons.length ? a.reasons[a.reasons.length - 1] : '';
+  var tip = '与顾比操作建议一致：' + (a.label || '') + (reason ? ' · ' + reason : '');
+  if (a.action === 'buy') return { side: 'buy', label: '看多', tip: tip };
+  if (a.action === 'sell' || a.action === 'reduce') return { side: 'sell', label: '看空', tip: tip };
+  return null;
 }
 
 /**
@@ -2578,6 +2570,78 @@ function computeDrawdownMap(points) {
   return map;
 }
 
+/**
+ * 最大涨幅：每个交易日相对「此前（含当日）最低净值」的涨幅幅度
+ * 返回 { ts: 涨幅百分比(≥0) } 映射；处于历史低点时为 0
+ */
+function computeRunupMap(points) {
+  var map = {};
+  if (!points || !points.length) return map;
+  var min = Infinity;
+  for (var i = 0; i < points.length; i++) {
+    var nav = points[i].nav;
+    if (nav < min) min = nav;
+    map[points[i].ts] = min > 0 ? ((nav - min) / min) * 100 : 0;
+  }
+  return map;
+}
+
+/**
+ * 成立以来极值统计（纯函数）：对全历史净值分别计算
+ *   mdd：最大回撤（≤0，取滚动最高点回撤序列最小值）
+ *   mup：最大涨幅（≥0，取滚动最低点涨幅序列最大值）
+ * 无净值返回 null
+ */
+function computeMaxExtremes(points) {
+  var ddMap = computeDrawdownMap(points);
+  var ruMap = computeRunupMap(points);
+  var mdd = null, mup = null;
+  for (var ts in ddMap) {
+    if (ddMap.hasOwnProperty(ts) && (mdd === null || ddMap[ts] < mdd)) mdd = ddMap[ts];
+  }
+  for (var ts2 in ruMap) {
+    if (ruMap.hasOwnProperty(ts2) && (mup === null || ruMap[ts2] > mup)) mup = ruMap[ts2];
+  }
+  return { mdd: mdd, mup: mup };
+}
+
+/**
+ * 当前极值期间（纯函数）：
+ *   kind='dd'（当前回撤）：最新净值相对区间内最高净值的回撤（≤0），
+ *     startTs = 最近一次创出该最高净值的交易日（本轮回撤期间起点）
+ *   kind='run'（当前上涨）：最新净值相对区间内最低净值的涨幅（≥0），
+ *     startTs = 最近一次创出该最低净值的交易日（本轮上涨期间起点）
+ * 无有效净值返回 null
+ */
+function currentExtremePeriod(points, kind) {
+  if (!points || !points.length) return null;
+  var isDd = kind !== 'run';
+  var ext = null, extTs = null;
+  for (var i = 0; i < points.length; i++) {
+    var nav = points[i].nav;
+    if (nav == null || isNaN(nav) || !(nav > 0)) continue;
+    if (ext == null || (isDd ? nav >= ext : nav <= ext)) { ext = nav; extTs = points[i].ts; }
+  }
+  if (ext == null) return null;
+  var last = points[points.length - 1];
+  if (!last || last.nav == null || isNaN(last.nav)) return null;
+  return { value: (last.nav / ext - 1) * 100, startTs: extTs };
+}
+
+/** 某基金在 startTs 之后（严格晚于极值日）是否发生过指定类型（buy / sell）的交易；无效入参返回 false */
+function hasTradeAfter(records, code, type, startTs) {
+  if (!records || !records.length || startTs == null) return false;
+  var want = type === 'sell' ? 'sell' : 'buy';
+  for (var i = 0; i < records.length; i++) {
+    var r = records[i];
+    if (!r || r.code !== code) continue;
+    if (((r.type === 'sell') ? 'sell' : 'buy') !== want) continue;
+    var ts = dateStrToTs(r.date);
+    if (!isNaN(ts) && ts > startTs) return true;
+  }
+  return false;
+}
+
 /** 净值相对基准点的涨跌幅（%）；基准非法时返回 null */
 function pctFromBase(nav, base) {
   if (!(base > 0) || nav == null || isNaN(nav)) return null;
@@ -2879,7 +2943,7 @@ function normalizedFundOrder() {
   return order;
 }
 
-/** 单只基金指标：笔数 / 净值日期（最新净值日，落后于「应当已有」的交易日时标橙色）/ 较前次买入% / 较前次卖出% / 成立以来最大回撤%（取回撤序列最小值）/ 当前回撤%（最新净值相对所选区间最高点）/ 最近一次买卖时间 / 顾比交叉与顾比建议（供「建议买卖」列） */
+/** 单只基金指标：笔数 / 净值日期（最新净值日，落后于「应当已有」的交易日时标橙色）/ 较前次买入% / 较前次卖出% / 成立以来最大回撤% / 当前回撤% / 当前上涨% / 当前回撤期间有无买入 / 当前上涨期间有无卖出 / 顾比建议方向（供「建议买卖」列） */
 function fundMetrics(code, now) {
   var fund = state.funds[code];
   var recs = [];
@@ -2888,7 +2952,7 @@ function fundMetrics(code, now) {
   }
   var out = { count: recs.length, navDate: '', navTs: null, navDue: '', navStale: false, navLaggy: false,
               vsBuy: null, vsSell: null, buyDate: null, sellDate: null, mdd: null, curDd: null,
-              gmma1M: null };
+              curRise: null, ddBuyInPeriod: false, riseSellInPeriod: false, gmmaDir: null };
   if (fund && fund.points && fund.points.length) {
     // 净值日期 = 该基金净值数据更新到的最后一个交易日（右侧各列指标均以该日净值为「最新」）
     var latest = latestPoint(fund.points);
@@ -2917,52 +2981,69 @@ function fundMetrics(code, now) {
         if (out.mdd === null || v < out.mdd) out.mdd = v;
       }
     }
-    // 当前回撤：最新净值相对「所选区间」内最高点（随图表区间切换重算）
-    var rangeDd = computeDrawdownMap(sliceByRange(fund.points, state.range));
-    if (out.navTs != null && rangeDd[out.navTs] !== undefined) out.curDd = rangeDd[out.navTs];
-    // 顾比方向（看多 / 看空 / 观望）：只看最近 1 个月（约 22 个交易日）内的金叉/死叉
-    out.gmma1M = gmmaView1M(fund, computeGMMA(fund.points));
+    // 当前回撤 / 当前上涨：按所选区间切片计算；同时记录本轮回撤峰值日 / 本轮上涨谷底日，
+    // 用来判断「本轮回撤期间有没有买入」「本轮上涨期间有没有卖出」（极值日当天不算期间内）
+    var rangePoints = sliceByRange(fund.points, state.range);
+    var ddPeriod = currentExtremePeriod(rangePoints, 'dd');
+    out.curDd = ddPeriod ? ddPeriod.value : null;
+    out.ddBuyInPeriod = hasTradeAfter(recs, code, 'buy', ddPeriod ? ddPeriod.startTs : null);
+    var risePeriod = currentExtremePeriod(rangePoints, 'run');
+    out.curRise = risePeriod ? risePeriod.value : null;
+    out.riseSellInPeriod = hasTradeAfter(recs, code, 'sell', risePeriod ? risePeriod.startTs : null);
+    // 顾比方向：完全复用形态分析对最新净值点的建议结论（与图表下方「顾比均线 · 操作建议」一致）
+    var gmma = computeGMMA(fund.points);
+    out.gmmaDir = gmmaDirFromAdvice(analyzeGmmaAt(fund.points, gmma, fund.points.length - 1));
   }
   return out;
 }
 
 /**
  * 建议买卖信号（纯函数）：返回 [{ key, sig, side, label, tip }]
- *   side：'buy' 买入 | 'sell' 卖出（只有买卖两种；顾比无交叉的「观望」不显示，v2.17.1）
- *   mddRefVal：「最大回撤」参照值（≤0 的百分比，如 -30 表示 30%），由该行下拉所选参照决定
- * 规则（v2.18 起）：
- *   ① 当前回撤 ≥ 最大回撤 × 1/3 → 买入·回撤1/3（不看近期交易记录）
+ *   side：'buy' 买入 | 'sell' 卖出（只有买卖两种；无买卖方向的建议不显示）
+ *   mddRefVal：「最大回撤」参照值（≤0 的百分比，如 -30 表示 30%）
+ *   mupRefVal：「最大涨幅」参照值（≥0 的百分比，如 +100 表示 100%），与最大回撤同一参照
+ * 规则（v2.19）：
+ *   ① 当前回撤期间没有买入，且 当前回撤 ≥ 最大回撤 × 1/3 → 买入·回撤1/3
  *   ② 较上次买入下跌 ≥ 最大回撤 × 1/6 → 买入·较上次买入
- *   ③ 较上次卖出上涨 ≥ 最大回撤 × 1/6 → 卖出·较上次卖出
- *   ④ 顾比方向（v2.17）：只看最近 1 个月（约 22 个交易日）内的金叉/死叉 ——
- *      最近一次交叉为金叉 → 看多（买入）；死叉 → 看空（卖出）；窗口内无交叉 → 观望，不显示（v2.17.1）
- * 买、卖信号可同时存在，各自标出来源；忽略记录见 state.signalDismissed（key + 最新净值日指纹）。
+ *   ③ 当前上涨期间没有卖出，且 当前上涨 ≥ 最大涨幅 × 1/3 → 卖出·上涨1/3
+ *   ④ 较上次卖出上涨 ≥ 最大涨幅 × 1/6 → 卖出·较上次卖出
+ *   ⑤ 顾比方向：与「顾比均线 · 操作建议」一致（买入 → 顾比看多；卖出/减仓 → 顾比看空；
+ *      持有/观望/数据不足 → 不显示）
+ * 买、卖信号可同时存在，各自标来源；忽略记录见 state.signalDismissed（key + 最新净值日指纹）。
  */
-function buildSignals(code, m, mddRefVal) {
+function buildSignals(code, m, mddRefVal, mupRefVal) {
   var out = [];
   if (!m || m.navTs == null) return out;
   var sig = String(m.navTs);
   var M = mddRefVal == null ? 0 : Math.abs(mddRefVal);
+  var G = mupRefVal == null ? 0 : Math.abs(mupRefVal);
   function add(side, source, label, tip) {
     out.push({ key: 'sig:' + side + ':' + source + ':' + code, sig: sig, side: side, label: label, tip: tip });
   }
-  // ① 当前回撤达最大回撤 1/3（不看近期是否已有买卖）
-  if (M > 0 && m.curDd != null && -m.curDd >= M * SIGNAL_CFG.mddBuyRatio) {
+  // ① 本轮回撤期间没有买入 + 当前回撤达最大回撤 1/3
+  if (M > 0 && m.curDd != null && -m.curDd >= M * SIGNAL_CFG.mddBuyRatio && !m.ddBuyInPeriod) {
     add('buy', 'mdd3', '回撤1/3',
-        '当前回撤 ' + fmtPct(m.curDd) + ' 已达最大回撤 ' + fmtPct(mddRefVal) + ' 的 1/3');
+        '当前回撤 ' + fmtPct(m.curDd) + ' 已达最大回撤 ' + fmtPct(mddRefVal) +
+        ' 的 1/3；本轮回撤期间尚无买入');
   }
   // ② 较上次买入下跌达最大回撤 1/6
   if (M > 0 && m.vsBuy != null && -m.vsBuy >= M * SIGNAL_CFG.vsBuyRatio) {
     add('buy', 'vsbuy', '较上次买入',
         '较 ' + (m.buyDate || '上次买入') + ' 下跌 ' + fmtPct(m.vsBuy) + '，达最大回撤 ' + fmtPct(mddRefVal) + ' 的 1/6');
   }
-  // ③ 较上次卖出上涨达最大回撤 1/6
-  if (M > 0 && m.vsSell != null && m.vsSell >= M * SIGNAL_CFG.vsSellRatio) {
-    add('sell', 'vssell', '较上次卖出',
-        '较 ' + (m.sellDate || '上次卖出') + ' 上涨 ' + fmtPct(m.vsSell) + '，达最大回撤 ' + fmtPct(mddRefVal) + ' 的 1/6');
+  // ③ 本轮上涨期间没有卖出 + 当前上涨达最大涨幅 1/3
+  if (G > 0 && m.curRise != null && m.curRise >= G * SIGNAL_CFG.mupSellRatio && !m.riseSellInPeriod) {
+    add('sell', 'rise3', '上涨1/3',
+        '当前上涨 ' + fmtPct(m.curRise) + ' 已达最大涨幅 ' + fmtPct(mupRefVal) +
+        ' 的 1/3；本轮上涨期间尚无卖出');
   }
-  // ④ 顾比方向（看多 / 看空）：只看最近 1 个月内的交叉；无交叉即观望，不显示（v2.17.1）
-  var gv = m.gmma1M;
+  // ④ 较上次卖出上涨达最大涨幅 1/6
+  if (G > 0 && m.vsSell != null && m.vsSell >= G * SIGNAL_CFG.vsSellRatio) {
+    add('sell', 'vssell', '较上次卖出',
+        '较 ' + (m.sellDate || '上次卖出') + ' 上涨 ' + fmtPct(m.vsSell) + '，达最大涨幅 ' + fmtPct(mupRefVal) + ' 的 1/6');
+  }
+  // ⑤ 顾比方向（与图表「顾比均线 · 操作建议」共用同一分析结论）
+  var gv = m.gmmaDir;
   if (gv) {
     if (gv.side === 'buy') add('buy', 'gmma', '顾比看多', gv.tip);
     else if (gv.side === 'sell') add('sell', 'gmma', '顾比看空', gv.tip);
@@ -2987,7 +3068,7 @@ function mddRefKey(code) {
 /**
  * 「最大回撤」参照解析（每个基金各自一份）：'self' → 该基金自身；
  * 6 位代码 → 列表基金；'idx:000300' → 指数。不再提供「当前基金」选项。
- * 返回 { key, kind, targetCode, name, mdd（≤0 或 null）, loading, error }
+ * 返回 { key, kind, targetCode, name, mdd（≤0 或 null）, mup（≥0 或 null）, loading, error }
  * 指数数据从本地服务 /api/index/kline 拉取（会话级缓存，见 ensureIndexData）。
  */
 function mddRefInfo(code) {
@@ -2996,10 +3077,17 @@ function mddRefInfo(code) {
     var ic = key.slice(4);
     var hit = state.indexCache && state.indexCache[ic];
     if (hit) {
-      return { key: key, kind: 'index', targetCode: ic, name: hit.name, mdd: hit.mdd, loading: false, error: null };
+      var ext = (hit.mdd == null || hit.mup == null) && hit.points && hit.points.length
+        ? computeMaxExtremes(hit.points) : null;
+      return {
+        key: key, kind: 'index', targetCode: ic, name: hit.name,
+        mdd: hit.mdd != null ? hit.mdd : (ext ? ext.mdd : null),
+        mup: hit.mup != null ? hit.mup : (ext ? ext.mup : null),
+        loading: false, error: null
+      };
     }
     return {
-      key: key, kind: 'index', targetCode: ic, name: indexDefaultName(ic), mdd: null,
+      key: key, kind: 'index', targetCode: ic, name: indexDefaultName(ic), mdd: null, mup: null,
       loading: !!(state.indexPending && state.indexPending[ic]),
       error: (state.indexError && state.indexError[ic]) || null
     };
@@ -3007,14 +3095,13 @@ function mddRefInfo(code) {
   var fc = key === 'self' ? code : key;
   var f = fc && state.funds ? state.funds[fc] : null;
   var nm = (f && f.name) || fc || '—';
-  var mdd = null;
-  if (f && f.points && f.points.length) {
-    var map = computeDrawdownMap(f.points);
-    for (var ts in map) {
-      if (map.hasOwnProperty(ts) && (mdd === null || map[ts] < mdd)) mdd = map[ts];
-    }
-  }
-  return { key: key, kind: 'fund', targetCode: fc, name: nm, mdd: mdd, loading: false, error: null };
+  var stats = null;
+  if (f && f.points && f.points.length) stats = computeMaxExtremes(f.points);
+  return {
+    key: key, kind: 'fund', targetCode: fc, name: nm,
+    mdd: stats ? stats.mdd : null, mup: stats ? stats.mup : null,
+    loading: false, error: null
+  };
 }
 
 /** 拉取指数日 K（会话级缓存）：成功写 state.indexCache，失败记入 state.indexError 并提示；done 由调用方传入（不在本函数内直呼 refreshAll，避免调用链成环） */
@@ -3030,12 +3117,11 @@ function ensureIndexData(code, done) {
         throw new Error((j && j.error) || '指数数据加载失败');
       }
       var pts = j.data.points;
-      var dd = computeDrawdownMap(pts);
-      var mdd = null;
-      for (var ts in dd) {
-        if (dd.hasOwnProperty(ts) && (mdd === null || dd[ts] < mdd)) mdd = dd[ts];
-      }
-      state.indexCache[code] = { code: code, name: j.data.name || indexDefaultName(code), points: pts, mdd: mdd };
+      var ext = computeMaxExtremes(pts);
+      state.indexCache[code] = {
+        code: code, name: j.data.name || indexDefaultName(code), points: pts,
+        mdd: ext.mdd, mup: ext.mup
+      };
       delete state.indexPending[code];
       if (typeof done === 'function') done();
     })
@@ -3300,7 +3386,7 @@ function fundRowHtml(code, manual, batching, catId) {
     refValHtml = '<span style="color:var(--text-faint)" title="' + escapeHtml('参照：' + ref.name + ' · ' + refWhy) + '">—</span>';
   } else {
     refValHtml = '<span class="' + pctClass(ref.mdd) + '" style="font-weight:600" title="' +
-      escapeHtml('参照：' + ref.name + '（' + ref.targetCode + '）成立以来最大回撤；同时是该行「建议买卖」的阈值基数') + '">' +
+      escapeHtml('参照：' + ref.name + '（' + ref.targetCode + '）成立以来最大回撤；同时是该行「建议买卖」的回撤 / 涨幅阈值参照') + '">' +
       fmtPct(ref.mdd) + '</span>';
   }
   var refSelHtml = '<select class="mdd-row-sel" data-mdd-code="' + escapeHtml(code) + '" title="' +
@@ -3313,7 +3399,7 @@ function fundRowHtml(code, manual, batching, catId) {
       fmtPct(m.curDd) + '</span>';
 
   // 建议买卖：买入 / 卖出可同时出现，各标来源；每条可点 × 忽略、点 ↺ 恢复
-  var sigs = buildSignals(code, m, ref.mdd);
+  var sigs = buildSignals(code, m, ref.mdd, ref.mup);
   var sigHtml;
   if (!sigs.length) {
     sigHtml = '<span style="color:var(--text-faint)">—</span>';

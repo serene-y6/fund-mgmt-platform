@@ -78,6 +78,29 @@ const DEEP_FUND = {
     updatedAt: DEEP_PTS[2].ts, inceptionTs: DEEP_PTS[0].ts, full: true, divDays: 0
   }
 };
+// v2.19：上涨测试基金（1.0 → 1.2 → 1.0 → 2.0 → 1.5 → 1.95）
+// 成立以来最大涨幅 +100%（1.0 → 2.0），当前上涨 +95%（本轮低点 1.0 在 t-200，至今无卖出）；
+// 当前回撤仅 -2.5%（远低于最大回撤 25% 的 1/3）→ 只应命中「卖出·上涨1/3」
+const RISE_PTS = (function () {
+  const d0 = new Date();
+  d0.setHours(0, 0, 0, 0);
+  const t0 = d0.getTime();
+  return [
+    { ts: t0 - 300 * 86400000, nav: 1.0 },
+    { ts: t0 - 250 * 86400000, nav: 1.2 },
+    { ts: t0 - 200 * 86400000, nav: 1.0 },
+    { ts: t0 - 100 * 86400000, nav: 2.0 },
+    { ts: t0 - 50 * 86400000, nav: 1.5 },
+    { ts: t0 - 1 * 86400000, nav: 1.95 }
+  ];
+})();
+const RISE_FUND = {
+  ok: true,
+  data: {
+    code: '888882', name: '上涨测试基金', points: RISE_PTS,
+    updatedAt: RISE_PTS[5].ts, inceptionTs: RISE_PTS[0].ts, full: true, divDays: 0
+  }
+};
 
 /* ---------- 捕获运行时错误 ---------- */
 const errors = [];
@@ -135,6 +158,7 @@ function makeFetch(storeRef, navRef) {
       const cm = u.match(/code=(\d+)/);
       const reqCode = cm ? cm[1] : '110022';
       if (reqCode === '888881') return Promise.resolve(jsonRes(DEEP_FUND));
+      if (reqCode === '888882') return Promise.resolve(jsonRes(RISE_FUND));
       if (reqCode === '110020') {
         // v2.17.2：名称含「沪深300」→ 自动匹配 idx:000300
         return Promise.resolve(jsonRes({
@@ -716,6 +740,18 @@ function wait(ms) {
         adviceEl ? adviceEl.textContent.slice(0, 140) : 'null');
   check('建议面板含免责说明', !!adviceEl && adviceEl.textContent.indexOf('不构成投资建议') >= 0);
   {
+    // v2.19：列表「顾比看多 / 看空」与面板操作建议结论一致（不再是独立 1 个月交叉判断）
+    const advBadge = adviceEl ? adviceEl.querySelector('.advice-head .badge') : null;
+    const advLabel = advBadge ? advBadge.textContent.trim() : '';
+    const sigCell0 = doc.querySelector('#fundBody tr[data-code="110022"] [data-label="建议买卖"]');
+    const sigTxt0 = sigCell0 ? sigCell0.textContent : '';
+    const expDir = /^买入/.test(advLabel) ? '顾比看多'
+      : (/^(卖出|减仓)/.test(advLabel) ? '顾比看空' : '');
+    check('列表顾比方向与「顾比均线 · 操作建议」结论一致（买入→看多 / 卖出·减仓→看空 / 持有·观望→不提醒）',
+          !!advBadge && (expDir ? sigTxt0.indexOf(expDir) >= 0 : sigTxt0.indexOf('顾比') < 0),
+          '建议=' + advLabel + ' / 列表=' + sigTxt0.slice(0, 80));
+  }
+  {
     const rulesEl = doc.getElementById('signalRules');
     const rowEl = doc.getElementById('adviceRow');
     const kids = rowEl ? Array.from(rowEl.children) : [];
@@ -724,10 +760,15 @@ function wait(ms) {
           kids.indexOf(rulesEl) === kids.indexOf(adviceEl) + 1 &&
           rulesEl.textContent.indexOf('提醒买入卖出规则') >= 0,
           rulesEl ? rulesEl.textContent.slice(0, 100) : 'missing');
-    check('规则卡片列出四条来源（回撤1/3 · 较上次买入 · 较上次卖出 · 顾比方向）且无「近半年无买卖」旧条件',
+    check('规则卡片列出五类来源（回撤1/3 · 较上次买入 · 上涨1/3 · 较上次卖出 · 顾比方向）且含期间条件',
           !!rulesEl && rulesEl.textContent.indexOf('回撤1/3') >= 0 &&
           rulesEl.textContent.indexOf('较上次买入') >= 0 && rulesEl.textContent.indexOf('较上次卖出') >= 0 &&
+          rulesEl.textContent.indexOf('上涨1/3') >= 0 &&
+          rulesEl.textContent.indexOf('最大涨幅 × 1/3') >= 0 &&
+          rulesEl.textContent.indexOf('本轮上涨期间没有卖出') >= 0 &&
+          rulesEl.textContent.indexOf('本轮回撤期间没有买入') >= 0 &&
           rulesEl.textContent.indexOf('顾比看多') >= 0 && rulesEl.textContent.indexOf('顾比看空') >= 0 &&
+          rulesEl.textContent.indexOf('与「顾比均线 · 操作建议」一致') >= 0 &&
           rulesEl.textContent.indexOf('近半年') < 0,
           rulesEl ? rulesEl.textContent.slice(0, 160) : 'missing');
     const noneBtn = doc.querySelector('#maModeGroup .range-btn[data-ma="none"]');
@@ -1487,7 +1528,7 @@ function wait(ms) {
     check('深跌测试基金已加载为当前基金', doc.getElementById('metaCode').textContent === '888881',
           doc.getElementById('metaCode').textContent);
 
-    // 添加一笔 300 天前的买入记录（规则①不再看近半年是否有买卖，仍应提示）
+    // 添加一笔 300 天前的买入记录（早于本轮 200 天前的回撤起点 → 本轮回撤期间仍无买入）
     doc.getElementById('recDate').value = ds(DEEP_PTS[0].ts);
     doc.getElementById('recAmount').value = '1000';
     doc.getElementById('btnAddRec').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -1496,7 +1537,7 @@ function wait(ms) {
     const rowOf = () => doc.querySelector('#fundBody tr[data-code="888881"]');
     const sigCell = rowOf() ? rowOf().querySelector('[data-label="建议买卖"]') : null;
     const sigText = sigCell ? sigCell.textContent : '';
-    check('深跌基金命中「买入·回撤1/3」（当前回撤 33.3% ≥ 33.3% 的 1/3，无需近半年无买卖）',
+    check('深跌基金命中「买入·回撤1/3」（当前回撤 33.3% ≥ 33.3% 的 1/3，回撤起点前有买入不抑制）',
           sigText.indexOf('买入') >= 0 && sigText.indexOf('回撤1/3') >= 0, sigText.slice(0, 80));
     check('深跌基金同时命中「买入·较上次买入」（较上次买入 -20% ≥ 33.3% 的 1/6）',
           sigText.indexOf('较上次买入') >= 0, sigText.slice(0, 80));
@@ -1527,6 +1568,58 @@ function wait(ms) {
               JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
       }
     }
+
+    // v2.19：在本轮回撤期间（200 天前峰值之后）新增买入 → 回撤1/3 不再提示
+    doc.getElementById('recDate').value = ds(DEEP_PTS[2].ts);
+    doc.getElementById('recAmount').value = '500';
+    doc.getElementById('btnAddRec').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(500);
+    const sigTextNow = rowOf() ? rowOf().querySelector('[data-label="建议买卖"]').textContent : '';
+    check('回撤期间已有买入（新增买入晚于本轮峰值日）→ 「回撤1/3」不再提示',
+          sigTextNow.indexOf('回撤1/3') < 0, sigTextNow.slice(0, 100));
+  }
+
+  /* ---- v2.19：上涨期间无卖出 + 当前上涨达最大涨幅 1/3 → 卖出；期间内卖出后不再提示 ---- */
+  {
+    const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+    const ds = (ts) => { const dd = new Date(ts); return dd.getFullYear() + '-' + pad2(dd.getMonth() + 1) + '-' + pad2(dd.getDate()); };
+    // 规则里的「当前回撤 / 当前上涨」按图表所选区间计算：前面的用例切到了近3月，这里切回「全部」
+    const allRangeBtn = doc.querySelector('.range-btn[data-range="all"]');
+    if (allRangeBtn) {
+      allRangeBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(150);
+    }
+    const fi = doc.getElementById('fundInput'), lb = doc.getElementById('btnLoadFund');
+    fi.value = '888882';
+    lb.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(700);
+    check('上涨测试基金已加载为当前基金', doc.getElementById('metaCode').textContent === '888882',
+          doc.getElementById('metaCode').textContent);
+    const rowOf = () => doc.querySelector('#fundBody tr[data-code="888882"]');
+    const sigText = () => {
+      const c = rowOf() ? rowOf().querySelector('[data-label="建议买卖"]') : null;
+      return c ? c.textContent : '';
+    };
+    const s0 = sigText();
+    check('本轮上涨期间无卖出 且 当前上涨 +95% ≥ 最大涨幅 100% 的 1/3 → 命中「卖出·上涨1/3」',
+          s0.indexOf('卖出') >= 0 && s0.indexOf('上涨1/3') >= 0, s0.slice(0, 80));
+    check('当前回撤 -2.5% 未达最大回撤 25% 的 1/3 → 不误报「回撤1/3」',
+          s0.indexOf('回撤1/3') < 0, s0.slice(0, 80));
+
+    // 在本轮上涨期间（低点 1.0 之后）加一笔卖出（50 天前，净值 1.5）
+    const sellSeg = doc.querySelector('#recTypeSeg .seg-btn[data-type="sell"]');
+    if (sellSeg) sellSeg.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    doc.getElementById('recDate').value = ds(RISE_PTS[4].ts);
+    doc.getElementById('recAmount').value = '500';
+    doc.getElementById('btnAddRec').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(500);
+    const s1 = sigText();
+    check('本轮上涨期间已有卖出 → 「上涨1/3」不再提示',
+          s1.indexOf('上涨1/3') < 0, s1.slice(0, 100));
+    check('较上次卖出上涨 +30% ≥ 最大涨幅 100% 的 1/6 → 命中「卖出·较上次卖出」',
+          s1.indexOf('较上次卖出') >= 0, s1.slice(0, 100));
+    const buySeg = doc.querySelector('#recTypeSeg .seg-btn[data-type="buy"]');
+    if (buySeg) buySeg.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   }
 
   /* ---- v2.17.2：按基金名称自动匹配跟踪指数为「最大回撤」参照（沪深300ETF联接 → idx:000300） ---- */

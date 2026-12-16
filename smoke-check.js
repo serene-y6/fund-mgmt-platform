@@ -885,11 +885,13 @@ if (api24) {
 console.log('\n【迭代 v2.5】基金列表顾比信号列');
 ok('存在近 N 日交叉检测函数 gmmaRecentCross 与窗口常量',
    /function\s+gmmaRecentCross\s*\(/.test(html) && /GMMA_SIGNAL_WINDOW\s*=\s*10\s*;/.test(html));
-ok('fundMetrics 输出 gmma1M（只看最近 1 个月的顾比方向）',
-   /gmma1M:\s*null/.test(html) && /out\.gmma1M = gmmaView1M\(fund, computeGMMA\(fund\.points\)\)/.test(html));
+ok('fundMetrics 输出 gmmaDir（复用顾比操作建议结论，不再只看 1 个月交叉）',
+   /gmmaDir:\s*null/.test(html) &&
+   /out\.gmmaDir = gmmaDirFromAdvice\(analyzeGmmaAt\(fund\.points, gmma, fund\.points\.length - 1\)\)/.test(html) &&
+   !/gmma1M/.test(html));
 ok('基金列表已删除「顾比信号」列（并入「建议买卖」列，v2.17）',
    !/<th[^>]*>顾比信号<\/th>/.test(html) && !/data-label="顾比信号"/.test(html));
-ok('顾比只并入「看多 / 看空」两个信号（不再单列金叉 / 死叉；无交叉即观望、不显示）',
+ok('顾比只并入「看多 / 看空」两个信号（不再单列金叉 / 死叉；持有 / 观望不显示）',
    /add\('buy', 'gmma', '顾比看多'/.test(html) && /add\('sell', 'gmma', '顾比看空'/.test(html) &&
    !/顾比观望/.test(html) && !/顾比金叉/.test(html) && !/顾比死叉/.test(html) &&
    !/side: 'hold'/.test(html));
@@ -1109,13 +1111,12 @@ ok('返回值由单个交叉改为计数汇总 { golden, death, count, last }',
    /count:\s*golden\s*\+\s*death/.test(html) && /last:\s*crosses\[crosses\.length\s*-\s*1\]/.test(html));
 ok('补按类型的最近日期（lastGolden / lastDeath）',
    /lastGolden:\s*lastGolden/.test(html) && /lastDeath:\s*lastDeath/.test(html));
-ok('v2.17：顾比方向纯函数 gmmaView1M + 1 个月窗口常量 GMMA_VIEW_WINDOW = 22',
-   /function\s+gmmaView1M\s*\(/.test(html) && /GMMA_VIEW_WINDOW\s*=\s*22\s*;/.test(html));
-ok('gmmaView1M：窗口内最后交叉金叉→看多 / 死叉→看空 / 无交叉或历史不足→null（观望不显示）',
-   /recent\.last\.type === 'golden'/.test(html) && /side: 'buy', label: '看多'/.test(html) &&
-   /side: 'sell', label: '看空'/.test(html) && !/side: 'hold'/.test(html) &&
-   /if \(!recent \|\| !recent\.last\) return null;/.test(html) &&
-   /points\.length <= GMMA_LONG_SEED_IDX\) return null/.test(html));
+ok('v2.19：顾比方向改为复用 analyzeGmmaAt 结论（移除 GMMA_VIEW_WINDOW / gmmaView1M）',
+   /function\s+gmmaDirFromAdvice\s*\(/.test(html) &&
+   !/GMMA_VIEW_WINDOW/.test(html) && !/function\s+gmmaView1M/.test(html) &&
+   /a\.action === 'buy'/.test(html) &&
+   /a\.action === 'sell' \|\| a\.action === 'reduce'/.test(html) &&
+   /side: 'buy', label: '看多'/.test(html) && /side: 'sell', label: '看空'/.test(html));
 ok('toDateStr 空值容错（null / 空串返回空串，避免 Invalid Date 文案）',
    /function\s+toDateStr\s*\(ts\)\s*\{\s*if\s*\(ts\s*==\s*null\s*\|\|\s*ts\s*===\s*''\)\s*return\s*'';/.test(html));
 ok('顾比信号列头 title 已随列删除（不再有「过去 10 个交易日内出现顾比均线交叉」）',
@@ -1327,7 +1328,9 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
     'function gmmaRecentCross(){return null;}\n' +
     'function computeGMMA(){return null;}\n' +
     'function analyzeGmmaAt(){return {ok:false,action:"none",label:"",reasons:[]};}\n' +
-    'function gmmaView1M(){return null;}\n' +
+    (extract('currentExtremePeriod') || 'function currentExtremePeriod(){return null;}') + '\n' +
+    (extract('hasTradeAfter') || 'function hasTradeAfter(){return false;}') + '\n' +
+    (extract('gmmaDirFromAdvice') || 'function gmmaDirFromAdvice(){return null;}') + '\n' +
     (extract('computeDrawdownMap') || 'function computeDrawdownMap(){return {};}') + '\n' +
     (extract('sliceByRange') || 'function sliceByRange(p){return p;}') + '\n' +
     (extract('isTradingDayTs') || '') + '\n' +
@@ -1504,7 +1507,9 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
     'function gmmaRecentCross(){return null;}\n' +
     'function computeGMMA(){return null;}\n' +
     'function analyzeGmmaAt(){return {ok:false,action:"none",label:"",reasons:[]};}\n' +
-    'function gmmaView1M(){return null;}\n' +
+    (extract('currentExtremePeriod') || 'function currentExtremePeriod(){return null;}') + '\n' +
+    (extract('hasTradeAfter') || 'function hasTradeAfter(){return false;}') + '\n' +
+    (extract('gmmaDirFromAdvice') || 'function gmmaDirFromAdvice(){return null;}') + '\n' +
     (extract('isTradingDayTs') || '') + '\n' +
     (extract('prevTradingDayTs') || '') + '\n' +
     (extract('expectedNavTs') || '') + '\n' +
@@ -2058,9 +2063,13 @@ console.log('\n【迭代 v2.15】回撤图 / 当前回撤列 / 纵轴涨跌幅 /
   /* ---- 表格「当前回撤」列 ---- */
   ok('表头含「当前回撤」列', />当前回撤<\/th>/.test(html));
   ok('行含「当前回撤」单元格', /data-label="当前回撤"/.test(html));
-  ok('fundMetrics 输出 curDd（最新净值相对所选区间最高点）',
-     /var rangeDd = computeDrawdownMap\(sliceByRange\(fund\.points, state\.range\)\);/.test(html) &&
-     /out\.curDd = rangeDd\[out\.navTs\]/.test(html));
+  ok('fundMetrics 输出 curDd / curRise 与期间内交易标记（按所选区间极值期间判断）',
+     /var rangePoints = sliceByRange\(fund\.points, state\.range\);/.test(html) &&
+     /var ddPeriod = currentExtremePeriod\(rangePoints, 'dd'\);/.test(html) &&
+     /out\.curDd = ddPeriod \? ddPeriod\.value : null;/.test(html) &&
+     /out\.ddBuyInPeriod = hasTradeAfter\(recs, code, 'buy', ddPeriod \? ddPeriod\.startTs : null\);/.test(html) &&
+     /out\.curRise = risePeriod \? risePeriod\.value : null;/.test(html) &&
+     /out\.riseSellInPeriod = hasTradeAfter\(recs, code, 'sell', risePeriod \? risePeriod\.startTs : null\);/.test(html));
   ok('当前回撤不参与表头排序', !/data-sort="curDd"/.test(html));
   ok('切换区间时回撤图与表格当前回撤同步重算',
      /renderChart\(\);[^\n]*\n\s*renderDrawdownChart\(\);[^\n]*\n\s*renderFundTable\(\);/.test(html));
@@ -2138,11 +2147,14 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
      html.indexOf('id="gmmaAdvice"') < html.indexOf('id="signalRules"') &&
      /\.advice-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/.test(html) &&
      /\.advice-row\.no-advice\s*\{[^}]*grid-template-columns:\s*1fr/.test(html));
-  ok('规则卡片内容：回撤1/3（不含「近半年无买卖」）/ 较上次买入 / 较上次卖出 / 顾比看多·看空',
+  ok('规则卡片内容：回撤1/3 / 较上次买入 / 上涨1/3 / 较上次卖出 / 顾比与操作建议一致',
      /当前回撤 ≥ 最大回撤 × 1\/3/.test(html) &&
      /最新净值较上次买入下跌 ≥ 最大回撤 × 1\/6/.test(html) &&
-     /最新净值较上次卖出上涨 ≥ 最大回撤 × 1\/6/.test(html) &&
-     /最近一次顾比交叉为金叉/.test(html) && /最近一次顾比交叉为死叉/.test(html) &&
+     /当前上涨 ≥ 最大涨幅 × 1\/3/.test(html) &&
+     /最新净值较上次卖出上涨 ≥ 最大涨幅 × 1\/6/.test(html) &&
+     /本轮上涨期间没有卖出/.test(html) && /本轮回撤期间没有买入/.test(html) &&
+     /与「顾比均线 · 操作建议」一致/.test(html) &&
+     !/最近一次顾比交叉为金叉/.test(html) &&
      html.indexOf('提醒买入卖出规则</span>') > html.indexOf('id="adviceRow"'));
   ok('窄屏（≤760px）建议与规则卡片改为上下排列',
      /@media \(max-width: 760px\)[\s\S]*?\.advice-row\s*\{[^}]*grid-template-columns:\s*1fr/.test(html));
@@ -2240,102 +2252,176 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
        wrong.length === 0, wrong.join(' ; '));
   }
 
-  /* ---- 纯函数重放：buildSignals（含顾比 1 个月方向并入） ---- */
+  /* ---- 纯函数重放：buildSignals（v2.19 五条规则） ---- */
   {
-    const src =
-      'var MS_DAY = 24 * 3600 * 1000;\n' +
-      'var SIGNAL_CFG = { mddBuyRatio: 1 / 3, vsBuyRatio: 1 / 6, vsSellRatio: 1 / 6 };\n' +
+    const cfgStart = html.indexOf('var SIGNAL_CFG = {');
+    const cfgEnd = html.indexOf('};', cfgStart) + 2;
+    const src = (cfgStart >= 0 && cfgEnd > cfgStart ? html.slice(cfgStart, cfgEnd) : '') + '\n' +
       (extract('fmtPct') || '') + '\n' +
       (extract('buildSignals') || 'function buildSignals(){return [];}');
-    const box = new Function(src + '\nreturn { buildSignals: buildSignals };')();
-    const NOW = 1790000000000;
-    const base = { navTs: 1000, curDd: null, vsBuy: null, vsSell: null, gmma1M: null };
+    const box = new Function(src + '\nreturn { buildSignals: buildSignals, cfg: SIGNAL_CFG };')();
+    const base = {
+      navTs: 1000, curDd: null, curRise: null,
+      ddBuyInPeriod: false, riseSellInPeriod: false,
+      vsBuy: null, vsSell: null, gmmaDir: null
+    };
     const withV = (o) => Object.assign({}, base, o);
+    const call = (o, mdd, mup) => box.buildSignals('110022', withV(o), mdd, mup);
 
-    ok('不再保留「近半年无买卖」阈值（SIGNAL_CFG 无 noTradeDays）',
-       !/noTradeDays/.test(html) && !/近半年无买卖/.test(html));
-    ok('无净值 → 无信号', box.buildSignals('110022', { navTs: null }, -30, NOW).length === 0);
+    ok('阈值配置：回撤/上涨 1/3、较上次买入/卖出 1/6（无 noTradeDays）',
+       box.cfg.mddBuyRatio === 1 / 3 && box.cfg.mupSellRatio === 1 / 3 &&
+       box.cfg.vsBuyRatio === 1 / 6 && box.cfg.vsSellRatio === 1 / 6 &&
+       !('noTradeDays' in box.cfg) && !/近半年无买卖/.test(html));
+    ok('无净值 → 无信号', box.buildSignals('110022', { navTs: null }, -30, 30).length === 0);
 
-    const sA = box.buildSignals('110022', withV({ curDd: -10 }), -30, NOW);
-    ok('规则①当前回撤 -10% ≥ 最大回撤 30% 的 1/3 → 买入·回撤1/3（无需近半年无买卖）',
+    const sA = call({ curDd: -10 }, -30, 30);
+    ok('规则①：本轮回撤期间无买入 且 当前回撤 -10% ≥ 最大回撤 30% 的 1/3 → 买入·回撤1/3',
        sA.length === 1 && sA[0].side === 'buy' && sA[0].label === '回撤1/3' &&
-       sA[0].key === 'sig:buy:mdd3:110022' && sA[0].tip.indexOf('当前回撤') >= 0 &&
-       sA[0].tip.indexOf('近半年') < 0, JSON.stringify(sA));
+       sA[0].key === 'sig:buy:mdd3:110022' &&
+       sA[0].tip.indexOf('当前回撤') >= 0 && sA[0].tip.indexOf('本轮回撤期间尚无买入') >= 0,
+       JSON.stringify(sA));
     ok('规则①边界：当前回撤 -9.9% 未达 1/3 → 不提示',
-       box.buildSignals('110022', withV({ curDd: -9.9 }), -30, NOW).length === 0);
+       call({ curDd: -9.9 }, -30, 30).length === 0);
     ok('规则①边界：正好等于 1/3（-10%）→ 提示',
-       box.buildSignals('110022', withV({ curDd: -10 }), -30, NOW).length === 1);
-    ok('规则①：近半年内有买卖（lastTradeTs 为近期）仍提示，不受交易记录影响',
-       box.buildSignals('110022', withV({ curDd: -20, lastTradeTs: NOW - 10 * 86400000 }), -30, NOW).length === 1);
-    ok('规则①：超过半年（184 天）前的买卖同样提示',
-       box.buildSignals('110022', withV({ curDd: -20, lastTradeTs: NOW - 184 * 86400000 }), -30, NOW).length === 1);
+       call({ curDd: -10 }, -30, 30).length === 1);
+    ok('规则①：本轮回撤期间已有买入（ddBuyInPeriod=true）→ 不提示',
+       call({ curDd: -20, ddBuyInPeriod: true }, -30, 30).length === 0);
+    ok('规则①：最大回撤参照为 0 / null → 不提示',
+       call({ curDd: -50 }, 0, 30).length === 0 && call({ curDd: -50 }, null, 30).length === 0);
 
-    const sB = box.buildSignals('110022', withV({ vsBuy: -5, buyDate: '2026-01-01' }), -30, NOW);
-    ok('规则②较上次买入下跌 -5% ≥ 30%/6 → 买入·较上次买入',
-       sB.length === 1 && sB[0].side === 'buy' && sB[0].label === '较上次买入' && sB[0].key === 'sig:buy:vsbuy:110022');
-    ok('规则②边界：-4.9% 未达 1/6 → 不提示',
-       box.buildSignals('110022', withV({ vsBuy: -4.9 }), -30, NOW).length === 0);
-    ok('规则②：上涨（+5%）不触发买入',
-       box.buildSignals('110022', withV({ vsBuy: 5 }), -30, NOW).length === 0);
+    const sB = call({ vsBuy: -5, buyDate: '2026-01-01' }, -30, 30);
+    ok('规则②：较上次买入下跌 -5% ≥ 最大回撤 30%/6 → 买入·较上次买入',
+       sB.length === 1 && sB[0].side === 'buy' && sB[0].label === '较上次买入' &&
+       sB[0].key === 'sig:buy:vsbuy:110022', JSON.stringify(sB));
+    ok('规则②边界：-4.9% 未达 1/6 → 不提示', call({ vsBuy: -4.9 }, -30, 30).length === 0);
+    ok('规则②：上涨（+5%）不触发买入', call({ vsBuy: 5 }, -30, 30).length === 0);
 
-    const sC = box.buildSignals('110022', withV({ vsSell: 5, sellDate: '2026-02-01' }), -30, NOW);
-    ok('规则③较上次卖出上涨 +5% ≥ 30%/6 → 卖出·较上次卖出',
-       sC.length === 1 && sC[0].side === 'sell' && sC[0].label === '较上次卖出' && sC[0].key === 'sig:sell:vssell:110022');
-    ok('规则③边界：+4.9% 未达 1/6 → 不提示',
-       box.buildSignals('110022', withV({ vsSell: 4.9 }), -30, NOW).length === 0);
-    ok('规则③：下跌（-5%）不触发卖出',
-       box.buildSignals('110022', withV({ vsSell: -5 }), -30, NOW).length === 0);
+    const sR = call({ curRise: 10 }, -30, 30);
+    ok('规则③：本轮上涨期间无卖出 且 当前上涨 +10% ≥ 最大涨幅 30% 的 1/3 → 卖出·上涨1/3',
+       sR.length === 1 && sR[0].side === 'sell' && sR[0].label === '上涨1/3' &&
+       sR[0].key === 'sig:sell:rise3:110022' &&
+       sR[0].tip.indexOf('当前上涨') >= 0 && sR[0].tip.indexOf('本轮上涨期间尚无卖出') >= 0,
+       JSON.stringify(sR));
+    ok('规则③边界：当前上涨 +9.9% 未达 1/3 → 不提示', call({ curRise: 9.9 }, -30, 30).length === 0);
+    ok('规则③边界：正好等于 1/3（+10%）→ 提示', call({ curRise: 10 }, -30, 30).length === 1);
+    ok('规则③：本轮上涨期间已有卖出（riseSellInPeriod=true）→ 不提示',
+       call({ curRise: 20, riseSellInPeriod: true }, -30, 30).length === 0);
+    ok('规则③：最大涨幅参照为 0 / null → 不提示',
+       call({ curRise: 50 }, -30, 0).length === 0 && call({ curRise: 50 }, -30, null).length === 0);
 
-    ok('最大回撤参照为 0 或 null 时，三条阈值规则都不触发',
-       box.buildSignals('110022', withV({ curDd: -50, vsBuy: -50, vsSell: 50 }), 0, NOW).length === 0 &&
-       box.buildSignals('110022', withV({ curDd: -50, vsBuy: -50, vsSell: 50 }), null, NOW).length === 0);
+    const sC = call({ vsSell: 5, sellDate: '2026-02-01' }, -30, 30);
+    ok('规则④：较上次卖出上涨 +5% ≥ 最大涨幅 30%/6 → 卖出·较上次卖出（提示写最大涨幅）',
+       sC.length === 1 && sC[0].side === 'sell' && sC[0].label === '较上次卖出' &&
+       sC[0].key === 'sig:sell:vssell:110022' && sC[0].tip.indexOf('最大涨幅') >= 0 &&
+       sC[0].tip.indexOf('最大回撤') < 0, JSON.stringify(sC));
+    ok('规则④边界：+4.9% 未达 1/6 → 不提示', call({ vsSell: 4.9 }, -30, 30).length === 0);
+    ok('规则④：下跌（-5%）不触发卖出', call({ vsSell: -5 }, -30, 30).length === 0);
+    ok('规则④使用最大涨幅（G=60 时 +5% 不触发，即便最大回撤 M=30 的 1/6=5% 也不触发）',
+       call({ vsSell: 5 }, -30, 60).length === 0 && call({ vsSell: 10 }, -30, 60).length === 1);
+    ok('最大涨幅为 0 / null 时卖出两条规则都不触发（不拿最大回撤冒充）',
+       call({ curRise: 50, vsSell: 50 }, -30, 0).length === 0 &&
+       call({ curRise: 50, vsSell: 50 }, -30, null).length === 0);
 
-    const sMix = box.buildSignals('110022',
-      withV({ curDd: -12, vsBuy: -6, vsSell: 6, gmma1M: null }), -30, NOW);
-    ok('买卖信号可同时存在（买入×2 + 卖出×1），各自带来源',
-       sMix.length === 3 &&
+    const sMix = call({ curDd: -12, vsBuy: -6, curRise: 12, vsSell: 6 }, -30, 30);
+    ok('买卖信号可同时存在（买入×2 + 卖出×2），各自带来源',
+       sMix.length === 4 &&
        sMix.filter((x) => x.side === 'buy').length === 2 &&
-       sMix.filter((x) => x.side === 'sell').length === 1 &&
+       sMix.filter((x) => x.side === 'sell').length === 2 &&
        sMix.every((x) => x.side === 'buy' || x.side === 'sell'),
        JSON.stringify(sMix.map((x) => x.side + ':' + x.label)));
-    ok('顾比方向并入为 顾比看多 / 顾比看空（不再有金叉 / 死叉 / 观望来源）',
-       box.buildSignals('110022', withV({ gmma1M: { side: 'buy', label: '看多', tip: 't' } }), -30, NOW)
+
+    ok('顾比方向并入为 顾比看多 / 顾比看空（来自 advise 结论，不再有金叉 / 死叉 / 观望来源）',
+       call({ gmmaDir: { side: 'buy', label: '看多', tip: 't' } }, -30, 30)
          .some((x) => x.side === 'buy' && x.label === '顾比看多') &&
-       box.buildSignals('110022', withV({ gmma1M: { side: 'sell', label: '看空', tip: 't' } }), -30, NOW)
+       call({ gmmaDir: { side: 'sell', label: '看空', tip: 't' } }, -30, 30)
          .some((x) => x.side === 'sell' && x.label === '顾比看空') &&
-       box.buildSignals('110022', withV({ gmma1M: { side: 'hold', label: '观望', tip: 't' } }), -30, NOW)
-         .every((x) => x.label.indexOf('顾比') < 0));
-    ok('顾比历史不足（gmma1M = null）→ 不产出顾比信号',
-       box.buildSignals('110022', withV({}), -30, NOW).length === 0);
+       call({ gmmaDir: null }, -30, 30).every((x) => x.label.indexOf('顾比') < 0));
   }
 
-  /* ---- 纯函数重放：gmmaView1M（只看 1 个月窗口的交叉） ---- */
+  /* ---- 纯函数重放：v2.19 最大涨幅 / 当前极值期间 / 期间内交易 / 顾比方向映射 ---- */
   {
-    const src =
-      'var GMMA_VIEW_WINDOW = 22;\n' +
-      'var GMMA_LONG_SEED_IDX = 59;\n' +
-      (extract('toDateStr') || '') + '\n' +
-      'function gmmaRecentCross(fund, days, gmmaPre){ return gmmaRecentCross.__ret; }\n' +
-      (extract('gmmaView1M') || 'function gmmaView1M(){return null;}');
-    const box = new Function(src + '\nreturn { gmmaView1M: gmmaView1M, set: function(v){ gmmaRecentCross.__ret = v; } };')();
-    const pts = [];
-    for (let i = 0; i < 70; i++) pts.push({ ts: 1000 + i * 86400000, nav: 1 });
-    ok('历史不足（59 个交易日，长期组尚无值）→ 返回 null（不误判）',
-       box.gmmaView1M({ points: pts.slice(0, 59) }, {}) === null);
-    box.set(null);
-    ok('刚好 60 个交易日可判定：窗口内无交叉 → null（观望不显示）',
-       box.gmmaView1M({ points: pts.slice(0, 60) }, {}) === null);
-    box.set({ last: { type: 'golden', ts: 2000 }, golden: 1, death: 0, lastGolden: 2000, lastDeath: null });
-    const vBuy = box.gmmaView1M({ points: pts }, {});
-    ok('1 个月窗口内最近一次交叉为金叉 → 看多（side=buy）',
-       !!vBuy && vBuy.side === 'buy' && vBuy.label === '看多', JSON.stringify(vBuy));
-    box.set({ last: { type: 'death', ts: 3000 }, golden: 1, death: 1, lastGolden: 2000, lastDeath: 3000 });
-    const vSell = box.gmmaView1M({ points: pts }, {});
-    ok('窗口内金叉与死叉都有时以「最近一次」为准（死叉在后 → 看空）',
-       !!vSell && vSell.side === 'sell' && vSell.label === '看空', JSON.stringify(vSell));
-    box.set(null);
-    ok('窗口内无交叉 → 返回 null（不产出「观望」信号）',
-       box.gmmaView1M({ points: pts }, {}) === null);
+    const src = [
+      extract('computeDrawdownMap'),
+      extract('computeRunupMap'),
+      extract('computeMaxExtremes'),
+      extract('currentExtremePeriod'),
+      extract('dateStrToTs'),
+      extract('hasTradeAfter'),
+      extract('gmmaDirFromAdvice')
+    ].filter(Boolean).join('\n');
+    const box = new Function(src + `
+      return { computeDrawdownMap, computeRunupMap, computeMaxExtremes,
+               currentExtremePeriod, hasTradeAfter, dateStrToTs, gmmaDirFromAdvice };
+    `)();
+    const pts = [
+      { ts: 1, nav: 1.0 }, { ts: 2, nav: 1.2 }, { ts: 3, nav: 0.9 }, { ts: 4, nav: 1.3 }
+    ];
+    const ru = box.computeRunupMap(pts);
+    ok('涨幅序列：滚动最低点起算（1.0→0 / 1.2→+20% / 0.9→0 / 1.3→+44.44%）',
+       ru[1] === 0 && Math.abs(ru[2] - 20) < 1e-9 && ru[3] === 0 &&
+       Math.abs(ru[4] - (1.3 - 0.9) / 0.9 * 100) < 1e-9, JSON.stringify(ru));
+    const ext = box.computeMaxExtremes(pts);
+    ok('成立以来极值：最大回撤 -25% / 最大涨幅 +44.44%',
+       Math.abs(ext.mdd + 25) < 1e-9 &&
+       Math.abs(ext.mup - (1.3 - 0.9) / 0.9 * 100) < 1e-9, JSON.stringify(ext));
+    ok('极值统计：空数据返回 null',
+       box.computeMaxExtremes([]).mdd === null && box.computeMaxExtremes([]).mup === null);
+
+    const rise3 = [{ ts: 10, nav: 1 }, { ts: 20, nav: 2 }, { ts: 30, nav: 1.5 }];
+    const ddP = box.currentExtremePeriod(rise3, 'dd');
+    const ruP = box.currentExtremePeriod(rise3, 'run');
+    ok('当前回撤期间：值 = 最新相对最高点 -25%，起点 = 最高点交易日（ts=20）',
+       ddP && Math.abs(ddP.value + 25) < 1e-9 && ddP.startTs === 20, JSON.stringify(ddP));
+    ok('当前上涨期间：值 = 最新相对最低点 +50%，起点 = 最低点交易日（ts=10）',
+       ruP && Math.abs(ruP.value - 50) < 1e-9 && ruP.startTs === 10, JSON.stringify(ruP));
+    const ddMulti = box.currentExtremePeriod(
+      [{ ts: 1, nav: 1 }, { ts: 2, nav: 2 }, { ts: 3, nav: 1.5 }, { ts: 4, nav: 2 }, { ts: 5, nav: 1.5 }], 'dd');
+    ok('当前回撤期间：多次等高时取最近一次高点为起点（ts=4）',
+       ddMulti && ddMulti.startTs === 4 && Math.abs(ddMulti.value + 25) < 1e-9, JSON.stringify(ddMulti));
+    const ruMulti = box.currentExtremePeriod(
+      [{ ts: 1, nav: 2 }, { ts: 2, nav: 1 }, { ts: 3, nav: 2 }, { ts: 4, nav: 1 }, { ts: 5, nav: 1.5 }], 'run');
+    ok('当前上涨期间：多次等低时取最近一次低点为起点（ts=4）',
+       ruMulti && ruMulti.startTs === 4 && Math.abs(ruMulti.value - 50) < 1e-9, JSON.stringify(ruMulti));
+    ok('当前极值期间：单点 → 值 0；空数据 → null',
+       box.currentExtremePeriod([{ ts: 1, nav: 1 }], 'dd').value === 0 &&
+       box.currentExtremePeriod([], 'run') === null);
+
+    const ds = (s) => { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); };
+    const recs = [
+      { code: 'A', type: 'buy', date: '2026-01-05' },      // 极值日当天
+      { code: 'A', type: 'buy', date: '2026-01-06' },      // 极值之后
+      { code: 'A', type: 'sell', date: '2026-01-07' },
+      { code: 'B', type: 'buy', date: '2026-01-07' }
+    ];
+    const peakTs = ds('2026-01-05');
+    ok('hasTradeAfter：极值日当天不算期间内，严格晚于极值日才算',
+       box.hasTradeAfter(recs, 'A', 'buy', peakTs) === true &&
+       box.hasTradeAfter(recs, 'A', 'buy', ds('2026-01-06')) === false);
+    ok('hasTradeAfter：按基金代码与买卖类型过滤（B 的买入不算 A；卖出不混入买入）',
+       box.hasTradeAfter(recs, 'B', 'buy', peakTs) === true &&
+       box.hasTradeAfter([{ code: 'A', type: 'sell', date: '2026-01-07' }], 'A', 'buy', peakTs) === false &&
+       box.hasTradeAfter(recs, 'A', 'sell', peakTs) === true);
+    ok('hasTradeAfter：空记录 / 无效时间返回 false',
+       box.hasTradeAfter([], 'A', 'buy', peakTs) === false &&
+       box.hasTradeAfter(recs, 'A', 'buy', null) === false &&
+       box.hasTradeAfter(null, 'A', 'sell', peakTs) === false);
+
+    const mk = (action, ok) => ({ ok: ok !== false, action: action, label: 'L-' + action, reasons: ['r1', 'r2'] });
+    const dBuy = box.gmmaDirFromAdvice(mk('buy'));
+    const dSell = box.gmmaDirFromAdvice(mk('sell'));
+    const dReduce = box.gmmaDirFromAdvice(mk('reduce'));
+    ok('顾比方向映射：操作建议 buy → 看多（side=buy）；sell / reduce → 看空（side=sell）',
+       !!dBuy && dBuy.side === 'buy' && dBuy.label === '看多' &&
+       !!dSell && dSell.side === 'sell' && dSell.label === '看空' &&
+       !!dReduce && dReduce.side === 'sell' && dReduce.label === '看空',
+       JSON.stringify({ dBuy, dSell, dReduce }));
+    ok('顾比方向映射：hold / wait / 数据不足 → null（不产生买卖提醒）',
+       box.gmmaDirFromAdvice(mk('hold')) === null &&
+       box.gmmaDirFromAdvice(mk('wait')) === null &&
+       box.gmmaDirFromAdvice(mk('none', false)) === null &&
+       box.gmmaDirFromAdvice(null) === null);
+    ok('顾比方向提示带操作建议结论（与面板一致，含 label 与结论理由）',
+       dBuy.tip.indexOf('L-buy') >= 0 && dBuy.tip.indexOf('r2') >= 0);
   }
 }
 
