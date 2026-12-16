@@ -59,6 +59,25 @@ const IDX_POINTS = [
   { ts: d('2024-06-03'), nav: 2.0 },
   { ts: d('2024-12-02'), nav: 1.5 }
 ];
+// v2.17.1：深跌测试基金（1.0 → 1.2 → 0.8：成立以来最大回撤 = 当前回撤 = -33.33%）
+// 用于验证「建议买卖」信号（回撤1/3 + 较上次买入）与忽略 / 恢复；时间戳取当地零点，与记录日期对齐
+const DEEP_PTS = (function () {
+  const d0 = new Date();
+  d0.setHours(0, 0, 0, 0);
+  const t0 = d0.getTime();
+  return [
+    { ts: t0 - 300 * 86400000, nav: 1.0 },
+    { ts: t0 - 200 * 86400000, nav: 1.2 },
+    { ts: t0 - 1 * 86400000, nav: 0.8 }
+  ];
+})();
+const DEEP_FUND = {
+  ok: true,
+  data: {
+    code: '888881', name: '深跌测试基金', points: DEEP_PTS,
+    updatedAt: DEEP_PTS[2].ts, inceptionTs: DEEP_PTS[0].ts, full: true, divDays: 0
+  }
+};
 
 /* ---------- 捕获运行时错误 ---------- */
 const errors = [];
@@ -112,9 +131,10 @@ function makeFetch(storeRef, navRef) {
       return Promise.resolve(jsonRes(SEARCH_RESULT));
     }
     if (u.indexOf('/api/fund/nav') === 0) {
-      // 回显请求的基金代码，便于测试「多只基金」场景
+      // 回显请求的基金代码，便于测试「多只基金」场景；888881 返回深跌测试基金
       const cm = u.match(/code=(\d+)/);
       const reqCode = cm ? cm[1] : '110022';
+      if (reqCode === '888881') return Promise.resolve(jsonRes(DEEP_FUND));
       return Promise.resolve(jsonRes({
         ok: true,
         data: Object.assign({}, FUND_DETAIL.data, { code: reqCode })
@@ -212,9 +232,9 @@ function wait(ms) {
     check('行可拖拽（手动排序模式）', fundRows[0].getAttribute('draggable') === 'true');
   }
   const fundHead = doc.querySelector('#fundTable thead');
-  check('表头含「相较于前次买入 / 前次卖出」「最大回撤」与「建议买卖」列',
-        !!fundHead && fundHead.textContent.indexOf('相较于前次买入') >= 0 &&
-        fundHead.textContent.indexOf('相较于前次卖出') >= 0 &&
+  check('表头含「较前次买入 / 较前次卖出」「最大回撤」与「建议买卖」列（标题已缩短）',
+        !!fundHead && fundHead.textContent.indexOf('较前次买入') >= 0 &&
+        fundHead.textContent.indexOf('较前次卖出') >= 0 &&
         fundHead.textContent.indexOf('最大回撤') >= 0 &&
         fundHead.textContent.indexOf('建议买卖') >= 0 &&
         !!doc.querySelector('#fundBody select[data-mdd-code]'),
@@ -223,9 +243,9 @@ function wait(ms) {
         !!fundHead && fundHead.textContent.indexOf('笔数') < 0 &&
         fundHead.textContent.indexOf('顾比信号') < 0,
         fundHead ? fundHead.textContent.slice(0, 120) : 'null');
-  check('表头含「净值日期」列（位于基金与相较于前次买入之间）',
-        !!fundHead && fundHead.textContent.indexOf('净值日期') > fundHead.textContent.indexOf('基金') &&
-        fundHead.textContent.indexOf('净值日期') < fundHead.textContent.indexOf('相较于前次买入'),
+  check('表头含「净值日」列（位于基金与较前次买入之间）',
+        !!fundHead && fundHead.textContent.indexOf('净值日') > fundHead.textContent.indexOf('基金') &&
+        fundHead.textContent.indexOf('净值日') < fundHead.textContent.indexOf('较前次买入'),
         fundHead ? fundHead.textContent.slice(0, 120) : 'null');
   check('表头不再出现「浮动盈亏」', !!fundHead && fundHead.textContent.indexOf('浮动盈亏') < 0);
   {
@@ -648,8 +668,11 @@ function wait(ms) {
 
     const sigCell0 = doc.querySelector('#fundBody tr[data-code="110022"] [data-label="建议买卖"]');
     const sigTxt = sigCell0 ? sigCell0.textContent : '';
-    check('建议买卖含「顾比看多 / 顾比看空 / 顾比观望」之一', /顾比(看多|看空|观望)/.test(sigTxt), sigTxt.slice(0, 80));
-    check('建议买卖不再出现「金叉 / 死叉」', sigTxt.indexOf('金叉') < 0 && sigTxt.indexOf('死叉') < 0, sigTxt);
+    check('建议买卖列不再显示「顾比观望」（观望 = 无买卖方向，不提示）',
+          doc.querySelector('#fundBody').textContent.indexOf('顾比观望') < 0, sigTxt.slice(0, 80));
+    check('建议买卖列只出现 买入 / 卖出 信号（不含金叉 / 死叉）',
+          !/观望/.test(doc.querySelector('#fundBody').textContent) &&
+          sigTxt.indexOf('金叉') < 0 && sigTxt.indexOf('死叉') < 0, sigTxt.slice(0, 80));
 
     // 改选指数 000300 → 拉取指数（模拟）+ 该行最大回撤变为指数值 -25%
     const selNow = rowSel();
@@ -672,27 +695,6 @@ function wait(ms) {
     check('改回「自身」后 mddRefs 清空、数值恢复自身回撤',
           !!(storeRef.data && storeRef.data.mddRefs && !storeRef.data.mddRefs['110022']) &&
           Math.abs(parseFloat(valText()) - ddMin) < 0.05, valText().slice(0, 40));
-
-    // 建议买卖信号：忽略 / 恢复
-    const chip = doc.querySelector('#fundBody tr[data-code="110022"] .sig .sig-x[data-act="sig-dismiss"]');
-    check('存在可忽略的「建议买卖」信号（× 按钮）', !!chip);
-    if (chip) {
-      const key = chip.getAttribute('data-key');
-      chip.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-      await wait(400);
-      check('点击 × 后写入 signalDismissed 并变为已忽略（可恢复）',
-            !!(storeRef.data && storeRef.data.signalDismissed && storeRef.data.signalDismissed[key]) &&
-            !!doc.querySelector('#fundBody tr[data-code="110022"] .sig.is-off .sig-x[data-act="sig-restore"]'),
-            JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
-      const restore = doc.querySelector('#fundBody tr[data-code="110022"] .sig.is-off .sig-x[data-act="sig-restore"]');
-      if (restore) {
-        restore.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-        await wait(400);
-        check('点 ↺ 后恢复显示（忽略记录已清除）',
-              !(storeRef.data.signalDismissed && storeRef.data.signalDismissed[key]),
-              JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
-      }
-    }
   }
 
   /* ---- 顾比均线（默认模式）：建议面板 + 组带 ---- */
@@ -1421,6 +1423,65 @@ function wait(ms) {
 
     check('分类与批量归类流程无 JS 异常',
           errors.filter((e) => !/Not implemented|Could not parse CSS/i.test(e)).length === 0);
+  }
+
+  /* ---- v2.17.1：建议买卖只保留买入 / 卖出（无「顾比观望」）；忽略 / 恢复用深跌基金 888881 ---- */
+  {
+    const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+    const ds = (ts) => { const dd = new Date(ts); return dd.getFullYear() + '-' + pad2(dd.getMonth() + 1) + '-' + pad2(dd.getDate()); };
+    // 若前面的用例把批量模式留在开启状态，先退出（表单才会显示）
+    ['btnBatchMode', 'btnBulkMode'].forEach((id) => {
+      const b = doc.getElementById(id);
+      if (b && /退出|完成/.test(b.textContent)) b.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+
+    const fi = doc.getElementById('fundInput'), lb = doc.getElementById('btnLoadFund');
+    fi.value = '888881';
+    lb.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(700);
+    check('深跌测试基金已加载为当前基金', doc.getElementById('metaCode').textContent === '888881',
+          doc.getElementById('metaCode').textContent);
+
+    // 通过表单添加 300 天前的一笔买入（> 183 天 → 满足「近半年无买卖」）
+    doc.getElementById('recDate').value = ds(DEEP_PTS[0].ts);
+    doc.getElementById('recAmount').value = '1000';
+    doc.getElementById('btnAddRec').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(500);
+
+    const rowOf = () => doc.querySelector('#fundBody tr[data-code="888881"]');
+    const sigCell = rowOf() ? rowOf().querySelector('[data-label="建议买卖"]') : null;
+    const sigText = sigCell ? sigCell.textContent : '';
+    check('深跌基金命中「买入·回撤1/3」（近半年无买卖 且 当前回撤 33.3% ≥ 33.3% 的 1/3）',
+          sigText.indexOf('买入') >= 0 && sigText.indexOf('回撤1/3') >= 0, sigText.slice(0, 80));
+    check('深跌基金同时命中「买入·较上次买入」（较上次买入 -20% ≥ 33.3% 的 1/6）',
+          sigText.indexOf('较上次买入') >= 0, sigText.slice(0, 80));
+    check('无「顾比观望」信号（3 个净值点、历史不足 → 无顾比提示）',
+          doc.getElementById('fundBody').textContent.indexOf('顾比观望') < 0 &&
+          sigText.indexOf('顾比') < 0, sigText.slice(0, 80));
+    check('该行「最大回撤」与「当前回撤」均为 -33.33%',
+          !!rowOf() && rowOf().querySelector('[data-label="最大回撤"]').textContent.indexOf('-33.33%') >= 0 &&
+          rowOf().querySelector('[data-label="当前回撤"]').textContent.indexOf('-33.33%') >= 0,
+          rowOf() ? rowOf().querySelector('[data-label="最大回撤"]').textContent.trim() : 'no row');
+
+    const chip = rowOf() ? rowOf().querySelector('.sig .sig-x[data-act="sig-dismiss"]') : null;
+    check('存在可忽略的信号（× 按钮）', !!chip);
+    if (chip) {
+      const key = chip.getAttribute('data-key');
+      chip.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await wait(450);
+      check('点击 × 后写入 signalDismissed 并变为已忽略（可恢复）',
+            !!(storeRef.data && storeRef.data.signalDismissed && storeRef.data.signalDismissed[key]) &&
+            !!doc.querySelector('#fundBody tr[data-code="888881"] .sig.is-off .sig-x[data-act="sig-restore"]'),
+            JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
+      const restore = doc.querySelector('#fundBody tr[data-code="888881"] .sig.is-off .sig-x[data-act="sig-restore"]');
+      if (restore) {
+        restore.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        await wait(450);
+        check('点 ↺ 后恢复显示（忽略记录已清除）',
+              !(storeRef.data.signalDismissed && storeRef.data.signalDismissed[key]),
+              JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
+      }
+    }
   }
 
   console.log('\n' + '='.repeat(58));

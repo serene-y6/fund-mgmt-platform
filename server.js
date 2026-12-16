@@ -494,12 +494,16 @@ const UA =
 
 /**
  * 上游请求协议 / 主机白名单：
- *   只允许 http(s) 协议、只允许 *.eastmoney.com 子域。
+ *   只允许 http(s) 协议、只允许下列主机：
+ *     - *.eastmoney.com（天天基金 / 东财行情）
+ *     - money.finance.sina.com.cn（新浪财经：指数日 K 备用源，v2.17.1）
  *   防止上游被劫持/中间人篡改时诱导本服务访问内网地址（SSRF）。
  */
 const ALLOWED_UPSTREAM_PROTOCOLS = ['http:', 'https:'];
+const ALLOWED_UPSTREAM_EXACT_HOSTS = ['money.finance.sina.com.cn'];
 function isAllowedUpstream(hostname) {
   if (!hostname) return false;
+  if (ALLOWED_UPSTREAM_EXACT_HOSTS.indexOf(hostname) >= 0) return true;
   return hostname === 'eastmoney.com' || hostname.endsWith('.eastmoney.com');
 }
 
@@ -791,18 +795,60 @@ function parseIndexKline(raw, code) {
 }
 
 /**
- * 拉取指数日 K（全历史，klt=101 日线、fqt=0 不复权）。
- * secid 市场前缀规则：399xxx / 899xxx → 深市 0，其余 → 沪市 1（000300 沪深300、000001 上证指数等）
+ * 新浪指数日 K 解析：[{ day:'YYYY-MM-DD', close:'3995.203', ... }] → { code, name, points }
+ * 新浪不返回指数名称（name 留空，前端用内置常用名兜底）
+ */
+function parseSinaKline(raw, code) {
+  let arr;
+  try {
+    arr = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+  if (!Array.isArray(arr) || !arr.length) return null;
+  const points = [];
+  for (let i = 0; i < arr.length; i++) {
+    const r = arr[i];
+    const ts = f10DateToTs(r && r.day);
+    const nav = parseFloat(r && r.close);
+    if (ts === null || !isFinite(nav) || !(nav > 0)) continue;
+    points.push({ ts: ts, nav: nav });
+  }
+  if (!points.length) return null;
+  points.sort(function (a, b) { return a.ts - b.ts; });
+  return { code: code, name: '', points: points };
+}
+
+/**
+ * 拉取指数日 K（全历史，日线不复权）：
+ *   1) 主源：东财 push2his（secid：399xxx / 899xxx → 深市 0.，其余 → 沪市 1.）
+ *   2) 东财失败（连接被断开 / 非 200 / 空数据）→ 自动退回新浪财经日 K（sz / sh 前缀，datalen=8000 根）
+ * 两个源都失败才抛错。
  */
 async function getIndexKline(code) {
-  const secid = (/^(399|899)/.test(code) ? '0.' : '1.') + code;
-  const target =
-    'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' + secid +
-    '&fields1=f1,f2,f3&fields2=f51,f53&klt=101&fqt=0&beg=0&end=20500101';
-  const raw = await fetchText(target, 'https://quote.eastmoney.com/');
-  const parsed = parseIndexKline(raw, code);
-  if (!parsed) throw new Error('未查到该指数代码的数据，请确认代码是否正确');
-  return parsed;
+  const sz = /^(399|899)/.test(code);
+  let firstErr = null;
+  try {
+    const target =
+      'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' + (sz ? '0.' : '1.') + code +
+      '&ut=fa5fd1943c7b386f172d6893dbfba10b&fields1=f1,f2,f3&fields2=f51,f53&klt=101&fqt=0&beg=0&end=20500101';
+    const raw = await fetchText(target, 'https://quote.eastmoney.com/');
+    const parsed = parseIndexKline(raw, code);
+    if (parsed) return parsed;
+    firstErr = new Error('东财返回空数据');
+  } catch (e) {
+    firstErr = e;
+  }
+  try {
+    const target =
+      'https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol=' +
+      (sz ? 'sz' : 'sh') + code + '&scale=240&ma=no&datalen=8000';
+    const raw = await fetchText(target, 'https://finance.sina.com.cn/');
+    const parsed = parseSinaKline(raw, code);
+    if (parsed) return parsed;
+  } catch (e2) { /* 两家都失败 → 下方统一报错 */ }
+  throw new Error('指数数据加载失败（东财 / 新浪两个数据源均未取到：' +
+                  (firstErr ? firstErr.message : '无返回') + '）');
 }
 
 /**

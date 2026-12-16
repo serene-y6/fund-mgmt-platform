@@ -334,8 +334,8 @@ function rmrf(p) {
       return serverSrc.slice(mm.index, i);
     }
     const box = new Function(
-      grab('f10DateToTs') + '\n' + grab('parseIndexKline') +
-      '\nreturn { f10DateToTs: f10DateToTs, parseIndexKline: parseIndexKline };')();
+      grab('f10DateToTs') + '\n' + grab('parseIndexKline') + '\n' + grab('parseSinaKline') +
+      '\nreturn { f10DateToTs: f10DateToTs, parseIndexKline: parseIndexKline, parseSinaKline: parseSinaKline };')();
     const raw = JSON.stringify({ data: { name: '沪深300', klines: ['2024-01-02,3431.11', '2024-01-03,3400.5'] } });
     const parsed = box.parseIndexKline(raw, '000300');
     check('指数 K 线解析出 { code, name, points:[{ts,nav}] }',
@@ -348,10 +348,32 @@ function rmrf(p) {
     check('非法 / 空数据返回 null（不抛错）',
           box.parseIndexKline('not json', '000300') === null &&
           box.parseIndexKline(JSON.stringify({ data: { klines: [] } }), '000300') === null);
-    check('服务端 secid 规则：399xxx → 深市 0.，其余 → 沪市 1.',
-          /\(\/\^\(399\|899\)\/\.test\(code\) \? '0\.' : '1\.'\) \+ code/.test(serverSrc));
-    check('服务端代理地址指向 push2his.eastmoney.com（白名单 *.eastmoney.com 内）',
-          serverSrc.indexOf('https://push2his.eastmoney.com/api/qt/stock/kline/get') >= 0);
+    // 备用源：新浪日 K 解析
+    const sinaRaw = JSON.stringify([
+      { day: '2024-01-02', open: '1', high: '1', low: '1', close: '3431.110', volume: '1' },
+      { day: '2024-01-03', close: '3400.500' },
+      { day: 'bad-day', close: '1' }
+    ]);
+    const sp = box.parseSinaKline(sinaRaw, '000300');
+    check('新浪日 K 解析：close → nav、day → 时间戳，坏行丢弃、name 留空由前端兜底',
+          !!sp && sp.code === '000300' && sp.name === '' && sp.points.length === 2 &&
+          sp.points[0].nav === 3431.11 && sp.points[1].nav === 3400.5 &&
+          sp.points[0].ts === Date.UTC(2024, 0, 2) - 8 * 3600 * 1000,
+          JSON.stringify(sp));
+    check('新浪日 K：非数组 / 空数组返回 null（不抛错）',
+          box.parseSinaKline('{}', '000300') === null &&
+          box.parseSinaKline('[]', '000300') === null &&
+          box.parseSinaKline('not json', '000300') === null);
+    check('服务端 secid 规则：399xxx / 899xxx → 深市 0.，其余 → 沪市 1.',
+          /const sz = \/\^\(399\|899\)\/\.test\(code\);/.test(serverSrc) &&
+          /\(sz \? '0\.' : '1\.'\) \+ code/.test(serverSrc));
+    check('主源为东财 push2his；失败自动退回新浪（sz/sh 前缀 + datalen=8000）',
+          serverSrc.indexOf('https://push2his.eastmoney.com/api/qt/stock/kline/get') >= 0 &&
+          serverSrc.indexOf('https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData') >= 0 &&
+          /\(sz \? 'sz' : 'sh'\) \+ code \+ '&scale=240&ma=no&datalen=8000'/.test(serverSrc));
+    check('上游白名单放行新浪指数主机（且仅精确匹配该主机）',
+          /ALLOWED_UPSTREAM_EXACT_HOSTS = \['money\.finance\.sina\.com\.cn'\]/.test(serverSrc) &&
+          /ALLOWED_UPSTREAM_EXACT_HOSTS\.indexOf\(hostname\) >= 0/.test(serverSrc));
     const badIdx = await req('GET', '/api/index/kline?code=abc');
     check('/api/index/kline 代码校验 → 400', badIdx.status === 400, 'status=' + badIdx.status);
   }

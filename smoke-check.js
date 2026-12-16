@@ -889,10 +889,10 @@ ok('fundMetrics 输出 gmma1M（只看最近 1 个月的顾比方向）',
    /gmma1M:\s*null/.test(html) && /out\.gmma1M = gmmaView1M\(fund, computeGMMA\(fund\.points\)\)/.test(html));
 ok('基金列表已删除「顾比信号」列（并入「建议买卖」列，v2.17）',
    !/<th[^>]*>顾比信号<\/th>/.test(html) && !/data-label="顾比信号"/.test(html));
-ok('顾比只并入「看多 / 看空 / 观望」一个信号（不再单列金叉 / 死叉）',
+ok('顾比只并入「看多 / 看空」两个信号（不再单列金叉 / 死叉；无交叉即观望、不显示）',
    /add\('buy', 'gmma', '顾比看多'/.test(html) && /add\('sell', 'gmma', '顾比看空'/.test(html) &&
-   /add\('hold', 'gmma', '顾比观望'/.test(html) &&
-   !/顾比金叉/.test(html) && !/顾比死叉/.test(html));
+   !/顾比观望/.test(html) && !/顾比金叉/.test(html) && !/顾比死叉/.test(html) &&
+   !/side: 'hold'/.test(html));
 ok('建议买卖列无信号时留空 —（text-faint）', /sigHtml = '<span style="color:var\(--text-faint\)">—<\/span>';/.test(html));
 
 if (api24) {
@@ -1111,9 +1111,10 @@ ok('补按类型的最近日期（lastGolden / lastDeath）',
    /lastGolden:\s*lastGolden/.test(html) && /lastDeath:\s*lastDeath/.test(html));
 ok('v2.17：顾比方向纯函数 gmmaView1M + 1 个月窗口常量 GMMA_VIEW_WINDOW = 22',
    /function\s+gmmaView1M\s*\(/.test(html) && /GMMA_VIEW_WINDOW\s*=\s*22\s*;/.test(html));
-ok('gmmaView1M：窗口内最后交叉金叉→看多 / 死叉→看空 / 无交叉→观望 / 历史不足→null',
+ok('gmmaView1M：窗口内最后交叉金叉→看多 / 死叉→看空 / 无交叉或历史不足→null（观望不显示）',
    /recent\.last\.type === 'golden'/.test(html) && /side: 'buy', label: '看多'/.test(html) &&
-   /side: 'sell', label: '看空'/.test(html) && /side: 'hold', label: '观望'/.test(html) &&
+   /side: 'sell', label: '看空'/.test(html) && !/side: 'hold'/.test(html) &&
+   /if \(!recent \|\| !recent\.last\) return null;/.test(html) &&
    /points\.length <= GMMA_LONG_SEED_IDX\) return null/.test(html));
 ok('toDateStr 空值容错（null / 空串返回空串，避免 Invalid Date 文案）',
    /function\s+toDateStr\s*\(ts\)\s*\{\s*if\s*\(ts\s*==\s*null\s*\|\|\s*ts\s*===\s*''\)\s*return\s*'';/.test(html));
@@ -1284,10 +1285,10 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
   const thCount = (fundHeadHtml.match(/<th[\s>]/g) || []).length;
   const staticTdCount = (fundBodyHtml.match(/<td[\s>]/g) || []).length;
 
-  ok('表头含「净值日期」列（位于基金与相较于前次买入之间）',
-     /<th[^>]*>净值日期<\/th>/.test(html) &&
-     html.indexOf('>净值日期</th>') > html.indexOf('<th>基金</th>') &&
-     html.indexOf('>净值日期</th>') < html.indexOf('相较于前次买入'));
+  ok('表头含「净值日」列（位于基金与较前次买入之间，标题已缩短、列宽收窄）',
+     /<th[^>]*>净值日<\/th>/.test(html) &&
+     html.indexOf('>净值日</th>') > html.indexOf('<th>基金</th>') &&
+     html.indexOf('>净值日</th>') < html.indexOf('较前次买入'));
   ok('列头 title 说明口径（最新净值日 / 未加载留空）',
      /title="该基金净值数据更新到的最后一个交易日/.test(html) && /未加载净值时留空/.test(html));
   ok('行单元格含净值日期（data-label="净值日期"）', /data-label="净值日期"/.test(html));
@@ -1300,8 +1301,12 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
   ok('净值日期由 fundMetrics 给出（latestPoint + toDateStr）',
      /out\.navTs = latest \? latest\.ts : null/.test(html) &&
      /out\.navDate = latest \? toDateStr\(latest\.ts\) : ''/.test(html));
+  ok('净值日/较前次买入/较前次卖出三列列宽已收窄（82 / 92 / 92px）',
+     /<th class="num" style="width: 82px;[^>]*>净值日<\/th>/.test(html) &&
+     /<th class="num sortable" data-sort="vsBuy" style="width: 92px;[^>]*>较前次买入<span/.test(html) &&
+     /<th class="num sortable" data-sort="vsSell" style="width: 92px;[^>]*>较前次卖出<span/.test(html));
   ok('净值日期列不参与表头排序（保持拖拽/数值排序语义不变）',
-     /<th class="num" style="width: 108px;[^>]*>净值日期<\/th>/.test(html) &&
+     /<th class="num" style="width: 82px;[^>]*>净值日<\/th>/.test(html) &&
      !/data-sort="navDate"/.test(html));
 }
 
@@ -2205,20 +2210,20 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
        box.buildSignals('110022', withV({ curDd: -50, vsBuy: -50, vsSell: 50 }), null, NOW).length === 0);
 
     const sMix = box.buildSignals('110022',
-      withV({ curDd: -12, vsBuy: -6, vsSell: 6, gmma1M: { side: 'hold', label: '观望', tip: 't' } }), -30, NOW);
-    ok('买卖信号可同时存在（买入×2 + 卖出×1 + 顾比观望），各自带来源',
-       sMix.length === 4 &&
+      withV({ curDd: -12, vsBuy: -6, vsSell: 6, gmma1M: null }), -30, NOW);
+    ok('买卖信号可同时存在（买入×2 + 卖出×1），各自带来源',
+       sMix.length === 3 &&
        sMix.filter((x) => x.side === 'buy').length === 2 &&
        sMix.filter((x) => x.side === 'sell').length === 1 &&
-       sMix.filter((x) => x.side === 'hold').length === 1,
+       sMix.every((x) => x.side === 'buy' || x.side === 'sell'),
        JSON.stringify(sMix.map((x) => x.side + ':' + x.label)));
-    ok('顾比方向并入为 顾比看多 / 顾比看空 / 顾比观望（不再有金叉 / 死叉来源）',
+    ok('顾比方向并入为 顾比看多 / 顾比看空（不再有金叉 / 死叉 / 观望来源）',
        box.buildSignals('110022', withV({ gmma1M: { side: 'buy', label: '看多', tip: 't' } }), -30, NOW)
          .some((x) => x.side === 'buy' && x.label === '顾比看多') &&
        box.buildSignals('110022', withV({ gmma1M: { side: 'sell', label: '看空', tip: 't' } }), -30, NOW)
          .some((x) => x.side === 'sell' && x.label === '顾比看空') &&
        box.buildSignals('110022', withV({ gmma1M: { side: 'hold', label: '观望', tip: 't' } }), -30, NOW)
-         .some((x) => x.side === 'hold' && x.label === '顾比观望'));
+         .every((x) => x.label.indexOf('顾比') < 0));
     ok('顾比历史不足（gmma1M = null）→ 不产出顾比信号',
        box.buildSignals('110022', withV({}), -30, NOW).length === 0);
   }
@@ -2237,8 +2242,8 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
     ok('历史不足（59 个交易日，长期组尚无值）→ 返回 null（不误判）',
        box.gmmaView1M({ points: pts.slice(0, 59) }, {}) === null);
     box.set(null);
-    ok('刚好 60 个交易日可判定（无交叉 → 观望）',
-       (function () { const r = box.gmmaView1M({ points: pts.slice(0, 60) }, {}); return !!r && r.side === 'hold'; })());
+    ok('刚好 60 个交易日可判定：窗口内无交叉 → null（观望不显示）',
+       box.gmmaView1M({ points: pts.slice(0, 60) }, {}) === null);
     box.set({ last: { type: 'golden', ts: 2000 }, golden: 1, death: 0, lastGolden: 2000, lastDeath: null });
     const vBuy = box.gmmaView1M({ points: pts }, {});
     ok('1 个月窗口内最近一次交叉为金叉 → 看多（side=buy）',
@@ -2248,9 +2253,8 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
     ok('窗口内金叉与死叉都有时以「最近一次」为准（死叉在后 → 看空）',
        !!vSell && vSell.side === 'sell' && vSell.label === '看空', JSON.stringify(vSell));
     box.set(null);
-    const vHold = box.gmmaView1M({ points: pts }, {});
-    ok('窗口内无交叉 → 观望（side=hold）',
-       !!vHold && vHold.side === 'hold' && vHold.label === '观望', JSON.stringify(vHold));
+    ok('窗口内无交叉 → 返回 null（不产出「观望」信号）',
+       box.gmmaView1M({ points: pts }, {}) === null);
   }
 }
 

@@ -395,7 +395,6 @@ th.sortable:hover { color: var(--text); }
 .sig-src { font-weight: 400; opacity: .82; }
 .sig-buy { color: var(--up); background: rgba(255, 91, 91, .12); border-color: rgba(255, 91, 91, .35); }
 .sig-sell { color: var(--down); background: rgba(38, 194, 129, .12); border-color: rgba(38, 194, 129, .35); }
-.sig-hold { color: var(--text-dim); background: var(--bg-soft); border-color: var(--border); }
 .sig.is-off { opacity: .45; }
 .sig.is-off .sig-src, .sig.is-off b { text-decoration: line-through; }
 .sig-x {
@@ -731,9 +730,9 @@ th.num { text-align: right; }
           <tr>
             <th class="drag-col" style="width:34px"></th>
             <th>基金</th>
-            <th class="num" style="width: 108px; text-align: center;" title="该基金净值数据更新到的最后一个交易日；未加载净值时留空。标橙色 = 落后于最近应公布的交易日（交易日 19:00 后即以当天为基准），可点「更新」重新拉取">净值日期</th>
-            <th class="num sortable" data-sort="vsBuy" style="width: 118px; text-align: center;" title="最新净值相对最后一次买入净值的涨跌幅（含分红）；无买入记录时留空">相较于前次买入<span class="sort-arrow" data-arrow="vsBuy"></span></th>
-            <th class="num sortable" data-sort="vsSell" style="width: 118px; text-align: center;" title="最新净值相对最后一次卖出净值的涨跌幅（含分红）；无卖出记录时留空">相较于前次卖出<span class="sort-arrow" data-arrow="vsSell"></span></th>
+            <th class="num" style="width: 82px; text-align: center;" title="该基金净值数据更新到的最后一个交易日；未加载净值时留空。标橙色 = 落后于最近应公布的交易日（交易日 19:00 后即以当天为基准），可点「更新」重新拉取">净值日</th>
+            <th class="num sortable" data-sort="vsBuy" style="width: 92px; text-align: center;" title="最新净值相对最后一次买入净值的涨跌幅（含分红）；无买入记录时留空">较前次买入<span class="sort-arrow" data-arrow="vsBuy"></span></th>
+            <th class="num sortable" data-sort="vsSell" style="width: 92px; text-align: center;" title="最新净值相对最后一次卖出净值的涨跌幅（含分红）；无卖出记录时留空">较前次卖出<span class="sort-arrow" data-arrow="vsSell"></span></th>
             <th class="num" style="width: 132px; text-align: center;" title="每只基金各自设置参照（默认「自身」）：可在该行下拉改选其它基金或指数。数值 = 该参照的成立以来最大回撤，同时作为该行「建议买卖」的阈值基数">最大回撤</th>
             <th class="num" style="width: 92px; text-align: center;" title="最新净值相对所选区间内最高点的回撤（随图表区间变化）；最新净值即区间最高点时为 0">当前回撤</th>
             <th class="num" style="width: 196px; text-align: center;" title="① 近半年无买卖且当前回撤 ≥ 最大回撤×1/3 → 买入；② 较上次买入下跌 ≥ 最大回撤×1/6 → 买入；③ 较上次卖出上涨 ≥ 最大回撤×1/6 → 卖出；④ 顾比方向（只看最近 1 个月：金叉→看多 / 死叉→看空 / 无交叉→观望）。买卖信号可同时出现，各标来源；点 × 忽略、点 ↺ 恢复">建议买卖</th>
@@ -2108,19 +2107,17 @@ function gmmaRecentCross(fund, days, gmmaPre) {
 }
 
 /**
- * 顾比方向判断（纯函数，v2.17 列表「建议买卖」列用）：只看最近 1 个月（约 22 个交易日）的数据
- *   - 窗口内最后（最近）一次交叉是金叉 → 看多
- *   - 窗口内最后（最近）一次交叉是死叉 → 看空
- *   - 窗口内没有交叉 → 观望
- * 历史不足（顾比长期组需 ≥ 61 个交易日）返回 null（不提示，避免用半截数据误判）
+ * 顾比方向判断（纯函数，v2.17.1 列表「建议买卖」列用）：只看最近 1 个月（约 22 个交易日）的数据
+ *   - 窗口内最后（最近）一次交叉是金叉 → 看多（买入）
+ *   - 窗口内最后（最近）一次交叉是死叉 → 看空（卖出）
+ *   - 窗口内没有交叉 → 观望，但「观望」只是没有买卖方向、不显示（返回 null）
+ * 历史不足（顾比长期组需 ≥ 60 个交易日）也返回 null（不提示，避免用半截数据误判）
  */
 function gmmaView1M(fund, gmmaPre) {
   var points = fund && fund.points;
   if (!points || points.length <= GMMA_LONG_SEED_IDX) return null;
   var recent = gmmaRecentCross(fund, GMMA_VIEW_WINDOW, gmmaPre);
-  if (!recent || !recent.last) {
-    return { side: 'hold', label: '观望', tip: '最近 1 个月内顾比均线无金叉/死叉' };
-  }
+  if (!recent || !recent.last) return null;
   if (recent.last.type === 'golden') {
     return {
       side: 'buy', label: '看多',
@@ -2823,14 +2820,14 @@ function fundMetrics(code, now) {
 
 /**
  * 建议买卖信号（纯函数）：返回 [{ key, sig, side, label, tip }]
- *   side：'buy' 买入 | 'sell' 卖出 | 'hold' 观望（顾比持有/观望，仅提示）
+ *   side：'buy' 买入 | 'sell' 卖出（只有买卖两种；顾比无交叉的「观望」不显示，v2.17.1）
  *   mddRefVal：「最大回撤」参照值（≤0 的百分比，如 -30 表示 30%），由表格表头所选基金/指数决定
  * 规则（v2.17）：
  *   ① 近半年（183 天）无买入/卖出，且 当前回撤 ≥ 最大回撤 × 1/3 → 买入·回撤1/3
  *   ② 较上次买入下跌 ≥ 最大回撤 × 1/6 → 买入·较上次买入
  *   ③ 较上次卖出上涨 ≥ 最大回撤 × 1/6 → 卖出·较上次卖出
  *   ④ 顾比方向（v2.17）：只看最近 1 个月（约 22 个交易日）内的金叉/死叉 ——
- *      最近一次交叉为金叉 → 看多；死叉 → 看空；窗口内无交叉 → 观望（不再单列金叉/死叉）
+ *      最近一次交叉为金叉 → 看多（买入）；死叉 → 看空（卖出）；窗口内无交叉 → 观望，不显示（v2.17.1）
  * 买、卖信号可同时存在，各自标出来源；忽略记录见 state.signalDismissed（key + 最新净值日指纹）。
  */
 function buildSignals(code, m, mddRefVal, now) {
@@ -2858,12 +2855,11 @@ function buildSignals(code, m, mddRefVal, now) {
     add('sell', 'vssell', '较上次卖出',
         '较 ' + (m.sellDate || '上次卖出') + ' 上涨 ' + fmtPct(m.vsSell) + '，达最大回撤 ' + fmtPct(mddRefVal) + ' 的 1/6');
   }
-  // ④ 顾比方向（看多 / 看空 / 观望）：只看最近 1 个月内的交叉
+  // ④ 顾比方向（看多 / 看空）：只看最近 1 个月内的交叉；无交叉即观望，不显示（v2.17.1）
   var gv = m.gmma1M;
   if (gv) {
     if (gv.side === 'buy') add('buy', 'gmma', '顾比看多', gv.tip);
     else if (gv.side === 'sell') add('sell', 'gmma', '顾比看空', gv.tip);
-    else add('hold', 'gmma', '顾比观望', gv.tip);
   }
   return out;
 }
@@ -2953,10 +2949,10 @@ function ensureIndexDataIfNeeded() {
   }
 }
 
-/** 单条建议买卖信号的 HTML（含忽略 × / 恢复 ↺ 按钮） */
+/** 单条建议买卖信号的 HTML（含忽略 × / 恢复 ↺ 按钮；只有买入 / 卖出两种，不再有「观望」） */
 function signalChipHtml(s) {
-  var cls = s.side === 'buy' ? 'sig-buy' : (s.side === 'sell' ? 'sig-sell' : 'sig-hold');
-  var word = s.side === 'buy' ? '买入' : (s.side === 'sell' ? '卖出' : '观望');
+  var cls = s.side === 'buy' ? 'sig-buy' : 'sig-sell';
+  var word = s.side === 'buy' ? '买入' : '卖出';
   var off = !!(state.signalDismissed && state.signalDismissed[s.key] === s.sig);
   var btn = off
     ? '<button type="button" class="sig-x" data-act="sig-restore" data-key="' + escapeHtml(s.key) +
