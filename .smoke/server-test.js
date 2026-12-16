@@ -282,13 +282,13 @@ function rmrf(p) {
     const saveRefs = await req('POST', '/api/store', {
       rev: g10.json.rev, records: legacy.records.slice(),
       mddRefs: {
-        '110022': 'idx:000300',      // 有效：指数
+        '110022': 'idx:000300',      // 有效：A 股指数
         '110026': '161725',          // 有效：引用列表里的基金
         '161725': 'current',         // 有效：当前基金
-        '000001': 'self',            // 'self' 不落库
+        '000001': 'self',            // 有效：显式选自身（覆盖自动匹配，v2.17.2 起保留）
         'abc': 'idx:000300',         // 非 6 位基金代码键 → 丢弃
         '__proto__': 'idx:000300',   // 危险键 → 丢弃
-        '999999': 'not-a-ref',       // 非法值 → 归一为 self → 不落库
+        '999999': 'not-a-ref',       // 非法值 → 归一为 self
       },
       signalDismissed: { 'sig:buy:mdd3:110022': '1757520000000', '': 'x', 'k': null },
     });
@@ -298,16 +298,26 @@ function rmrf(p) {
     check('mddRefs 按基金分别保留（指数 / 基金代码 / current 均原样读回）',
           refs['110022'] === 'idx:000300' && refs['110026'] === '161725' && refs['161725'] === 'current',
           JSON.stringify(refs));
-    check('mddRefs 归一：self / 非 6 位键 / 危险键 / 非法值一律不落库',
-          refs['000001'] === undefined && refs['abc'] === undefined && refs['999999'] === undefined &&
-          !Object.prototype.hasOwnProperty.call(refs, '__proto__') &&
-          Object.keys(refs).length === 3, JSON.stringify(refs));
+    check('mddRefs 归一：非 6 位键 / 危险键丢弃；显式 self 与非法值归一为 self 后保留（覆盖自动匹配用）',
+          refs['000001'] === 'self' && refs['999999'] === 'self' &&
+          refs['abc'] === undefined && !Object.prototype.hasOwnProperty.call(refs, '__proto__') &&
+          Object.keys(refs).length === 5, JSON.stringify(refs));
+    // 海外指数参照（idx:NDX / idx:INX）与未登记代码：前者保留、后者归一为 self
+    const saveUs = await req('POST', '/api/store', {
+      rev: g11.json.rev, records: legacy.records.slice(),
+      mddRefs: { '110022': 'idx:NDX', '110026': 'idx:INX', '161725': 'idx:XYZ' },
+    });
+    const g11b = await req('GET', '/api/store');
+    const refsUs = g11b.json.data.mddRefs || {};
+    check('mddRefs 接受海外指数 idx:NDX / idx:INX，未登记代码 idx:XYZ 归一为 self',
+          saveUs.status === 200 && refsUs['110022'] === 'idx:NDX' && refsUs['110026'] === 'idx:INX' &&
+          refsUs['161725'] === 'self', JSON.stringify(refsUs));
     const sd = g11.json.data.signalDismissed || {};
     check('signalDismissed 有效键值读回、空键 / null 值丢弃',
           sd['sig:buy:mdd3:110022'] === '1757520000000' && sd[''] === undefined && sd['k'] === undefined,
           JSON.stringify(sd));
 
-    const noRefs = await req('POST', '/api/store', { rev: g11.json.rev, records: legacy.records.slice() });
+    const noRefs = await req('POST', '/api/store', { rev: g11b.json.rev, records: legacy.records.slice() });
     const g12 = await req('GET', '/api/store');
     check('缺省时 mddRefs / signalDismissed 回落为空对象（旧版数据兼容）',
           noRefs.status === 200 && !!g12.json.data.mddRefs &&
@@ -371,11 +381,52 @@ function rmrf(p) {
           serverSrc.indexOf('https://push2his.eastmoney.com/api/qt/stock/kline/get') >= 0 &&
           serverSrc.indexOf('https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData') >= 0 &&
           /\(sz \? 'sz' : 'sh'\) \+ code \+ '&scale=240&ma=no&datalen=8000'/.test(serverSrc));
-    check('上游白名单放行新浪指数主机（且仅精确匹配该主机）',
-          /ALLOWED_UPSTREAM_EXACT_HOSTS = \['money\.finance\.sina\.com\.cn'\]/.test(serverSrc) &&
+    check('上游白名单精确放行新浪两个指数主机（money.finance / stock.finance）',
+          /ALLOWED_UPSTREAM_EXACT_HOSTS = \['money\.finance\.sina\.com\.cn', 'stock\.finance\.sina\.com\.cn'\]/.test(serverSrc) &&
           /ALLOWED_UPSTREAM_EXACT_HOSTS\.indexOf\(hostname\) >= 0/.test(serverSrc));
     const badIdx = await req('GET', '/api/index/kline?code=abc');
     check('/api/index/kline 代码校验 → 400', badIdx.status === 400, 'status=' + badIdx.status);
+    const badIdx2 = await req('GET', '/api/index/kline?code=XYZ');
+    check('/api/index/kline 未登记代码 XYZ → 400（只放行 6 位 A 股代码与 NDX / INX）',
+          badIdx2.status === 400, 'status=' + badIdx2.status);
+
+    // v2.17.2：海外指数（新浪美股日 K）
+    const box2 = new Function(grab('f10DateToTs') + '\n' + grab('parseSinaUsDaily') +
+      '\nreturn { parseSinaUsDaily: parseSinaUsDaily };')();
+    const jsonp = '/*<script>location.href=\'//sina.com\';</script>*/ var _x=(' + JSON.stringify([
+      { d: '2014-02-18', o: '3668.99', h: '3685.18', l: '3658.64', c: '3679.43', v: '1' },
+      { d: '2014-02-19', o: '1', h: '1', l: '1', c: '3680.5', v: '1' },
+      { d: 'bad', c: '1' }
+    ]) + ');';
+    const usp = box2.parseSinaUsDaily(jsonp, 'NDX');
+    check('新浪美股指数日 K（JSONP）解析：d → 日期、c → 收盘，坏行丢弃',
+          !!usp && usp.code === 'NDX' && usp.name === '' && usp.points.length === 2 &&
+          usp.points[0].nav === 3679.43 && usp.points[1].nav === 3680.5 &&
+          usp.points[0].ts === Date.UTC(2014, 1, 18) - 8 * 3600 * 1000, JSON.stringify(usp));
+    check('新浪美股日 K：非 JSONP / 空数组返回 null（不抛错）',
+          box2.parseSinaUsDaily('not jsonp', 'NDX') === null &&
+          box2.parseSinaUsDaily('var _x=([]);', 'NDX') === null &&
+          box2.parseSinaUsDaily(null, 'NDX') === null);
+    check('服务端指数来源表：NDX → .NDX、INX → .INX；海外指数只走新浪美股日 K',
+          /const INDEX_KLINE_SOURCES = \{/.test(serverSrc) &&
+          /NDX: \{ sinaUs: '\.NDX' \}/.test(serverSrc) && /INX: \{ sinaUs: '\.INX' \}/.test(serverSrc) &&
+          serverSrc.indexOf('US_MinKService.getDailyK?symbol=') >= 0);
+    check('路由校验同时放行海外指数代码（!INDEX_KLINE_SOURCES[code] → 400）',
+          /!\/\^\\d\{6\}\$\/\.test\(code\) && !INDEX_KLINE_SOURCES\[code\]/.test(serverSrc));
+
+    // v2.17.2：数据新鲜度守卫（停更源丢弃，避免把 2019 年停更数据当「成立以来」）
+    const box3 = new Function('var INDEX_STALE_MS = 30 * 24 * 3600 * 1000;\n' + grab('indexPointsFresh') +
+      '\nreturn { indexPointsFresh: indexPointsFresh };')();
+    const nowT = 1790000000000;
+    check('indexPointsFresh：最新点在 30 天内 → 有效；超过 30 天 / 空 → 失效',
+          box3.indexPointsFresh([{ ts: nowT - 5 * 86400000, nav: 1 }], nowT) === true &&
+          box3.indexPointsFresh([{ ts: nowT - 29 * 86400000, nav: 1 }], nowT) === true &&
+          box3.indexPointsFresh([{ ts: nowT - 31 * 86400000, nav: 1 }], nowT) === false &&
+          box3.indexPointsFresh([], nowT) === false &&
+          box3.indexPointsFresh(null, nowT) === false);
+    check('两个源的结果都经 indexPointsFresh 校验（停更源不会返回给前端）',
+          /if \(parsed && indexPointsFresh\(parsed\.points\)\) return parsed;/.test(serverSrc) &&
+          /if \(!indexPointsFresh\(parsed\.points\)\) throw new Error\('美股指数日 K 数据过旧/.test(serverSrc));
   }
 
   console.log('\n【2b】写入前快照');

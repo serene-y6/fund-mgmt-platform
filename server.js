@@ -289,24 +289,31 @@ function normalizeDismissedTodos(obj) {
   return out;
 }
 
-/** 「最大回撤」参照归一（v2.17）：只认 'self' 自身 / 'current' 当前基金 / 6 位基金代码 / 'idx:6 位指数代码'，其余回退自身 */
+/**
+ * 「最大回撤」参照归一（v2.17 / v2.17.2）：
+ *   'self' 显式选「自身」（覆盖自动匹配）/ 'current' 当前基金 / 6 位基金代码 / 'idx:代码'
+ *   （代码 = 6 位 A 股指数或 INDEX 表里的海外指数如 NDX / INX）；其余回退 'self'
+ */
 function normalizeMddRef(v) {
   const s = String(v == null ? '' : v).slice(0, 20);
   if (s === 'self' || s === 'current') return s;
   if (FUND_CODE_RE.test(s)) return s;
-  if (/^idx:\d{6}$/.test(s)) return s;
+  const ix = /^idx:([A-Za-z0-9]{1,12})$/.exec(s);
+  if (ix && (/^\d{6}$/.test(ix[1]) || INDEX_KLINE_SOURCES[ix[1]])) return s;
   return 'self';
 }
 
-/** 每个基金各自的最大回撤参照表：{ 基金代码: 参照 }；键必须是 6 位基金代码、值为 'self' 的项不落库 */
+/**
+ * 每个基金各自的最大回撤参照表：{ 基金代码: 参照 }；键必须是 6 位基金代码。
+ * 显式 'self' 也保留（表示「不自动匹配、就用自身」）。
+ */
 function normalizeMddRefs(obj) {
   const out = {};
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
   const keys = Object.keys(obj).slice(0, 500);
   for (const k of keys) {
     if (!FUND_CODE_RE.test(k)) continue;
-    const ref = normalizeMddRef(obj[k]);
-    if (ref !== 'self') out[k] = ref;
+    out[k] = normalizeMddRef(obj[k]);
   }
   return out;
 }
@@ -500,7 +507,7 @@ const UA =
  *   防止上游被劫持/中间人篡改时诱导本服务访问内网地址（SSRF）。
  */
 const ALLOWED_UPSTREAM_PROTOCOLS = ['http:', 'https:'];
-const ALLOWED_UPSTREAM_EXACT_HOSTS = ['money.finance.sina.com.cn'];
+const ALLOWED_UPSTREAM_EXACT_HOSTS = ['money.finance.sina.com.cn', 'stock.finance.sina.com.cn'];
 function isAllowedUpstream(hostname) {
   if (!hostname) return false;
   if (ALLOWED_UPSTREAM_EXACT_HOSTS.indexOf(hostname) >= 0) return true;
@@ -820,12 +827,44 @@ function parseSinaKline(raw, code) {
 }
 
 /**
- * 拉取指数日 K（全历史，日线不复权）：
- *   1) 主源：东财 push2his（secid：399xxx / 899xxx → 深市 0.，其余 → 沪市 1.）
- *   2) 东财失败（连接被断开 / 非 200 / 空数据）→ 自动退回新浪财经日 K（sz / sh 前缀，datalen=8000 根）
- * 两个源都失败才抛错。
+ * 指数日 K 来源表（v2.17.2）：
+ *   - 6 位数字代码 = A 股指数：主源东财 push2his（secid：399xxx / 899xxx → 深市 0.，其余 → 沪市 1.）
+ *     → 失败退回新浪财经 A 股日 K（sh / sz 前缀、datalen=8000）
+ *   - 下表里的非数字代码 = 海外指数（新浪美股日 K，symbol 以 . 开头，不复权、原币种）
+ *     NDX 纳斯达克100（新浪数据自 2014-02-18 起）；INX 标普500（自 2004-01-02 起）
+ */
+const INDEX_KLINE_SOURCES = {
+  NDX: { sinaUs: '.NDX' },
+  INX: { sinaUs: '.INX' }
+};
+
+/** 指数日 K 最新点超过 30 天未更新视为失效（例如新浪 sh000922 停在 2019-01，不能当「成立以来」用） */
+const INDEX_STALE_MS = 30 * 24 * 3600 * 1000;
+function indexPointsFresh(points, now) {
+  if (!points || !points.length) return false;
+  const last = points[points.length - 1].ts;
+  const t = now == null ? Date.now() : now;
+  return (t - last) <= INDEX_STALE_MS;
+}
+
+/**
+ * 指数日 K 拉取：
+ *   海外指数（INDEX_KLINE_SOURCES）→ 新浪美股日 K；
+ *   A 股指数 → 东财 push2his 主源，失败自动退回新浪 A 股日 K；两个源都失败才抛错。
+ * 每个源的结果都要过「数据新鲜度」检查（indexPointsFresh），停更源直接丢弃换下一个。
  */
 async function getIndexKline(code) {
+  const us = INDEX_KLINE_SOURCES[code];
+  if (us) {
+    const target =
+      'https://stock.finance.sina.com.cn/usstock/api/jsonp_v2.php/var%20_x=/US_MinKService.getDailyK?symbol=' +
+      encodeURIComponent(us.sinaUs);
+    const raw = await fetchText(target, 'https://finance.sina.com.cn/');
+    const parsed = parseSinaUsDaily(raw, code);
+    if (!parsed) throw new Error('美股指数日 K 解析失败（新浪返回为空或格式变化）');
+    if (!indexPointsFresh(parsed.points)) throw new Error('美股指数日 K 数据过旧（最新点 ' + new Date(parsed.points[parsed.points.length - 1].ts).toISOString().slice(0, 10) + '）');
+    return parsed;
+  }
   const sz = /^(399|899)/.test(code);
   let firstErr = null;
   try {
@@ -834,8 +873,8 @@ async function getIndexKline(code) {
       '&ut=fa5fd1943c7b386f172d6893dbfba10b&fields1=f1,f2,f3&fields2=f51,f53&klt=101&fqt=0&beg=0&end=20500101';
     const raw = await fetchText(target, 'https://quote.eastmoney.com/');
     const parsed = parseIndexKline(raw, code);
-    if (parsed) return parsed;
-    firstErr = new Error('东财返回空数据');
+    if (parsed && indexPointsFresh(parsed.points)) return parsed;
+    firstErr = new Error(parsed ? '东财数据过旧' : '东财返回空数据');
   } catch (e) {
     firstErr = e;
   }
@@ -845,10 +884,39 @@ async function getIndexKline(code) {
       (sz ? 'sz' : 'sh') + code + '&scale=240&ma=no&datalen=8000';
     const raw = await fetchText(target, 'https://finance.sina.com.cn/');
     const parsed = parseSinaKline(raw, code);
-    if (parsed) return parsed;
+    if (parsed && indexPointsFresh(parsed.points)) return parsed;
   } catch (e2) { /* 两家都失败 → 下方统一报错 */ }
   throw new Error('指数数据加载失败（东财 / 新浪两个数据源均未取到：' +
                   (firstErr ? firstErr.message : '无返回') + '）');
+}
+
+/**
+ * 新浪美股指数日 K 解析：JSONP 包装 /*<script>…*\/ var _x=([{d:'2014-02-18', o, h, l, c, v}, …]);
+ * d = 日期，c = 收盘；返回 { code, name:'', points:[{ts,nav}] }，非法返回 null
+ */
+function parseSinaUsDaily(raw, code) {
+  if (typeof raw !== 'string') return null;
+  const a = raw.indexOf('([');
+  const b = raw.lastIndexOf('])');
+  if (a < 0 || b < 0 || b <= a + 2) return null;
+  let arr;
+  try {
+    arr = JSON.parse(raw.slice(a + 1, b + 1));
+  } catch (e) {
+    return null;
+  }
+  if (!Array.isArray(arr) || !arr.length) return null;
+  const points = [];
+  for (let i = 0; i < arr.length; i++) {
+    const r = arr[i];
+    const ts = f10DateToTs(r && r.d);
+    const nav = parseFloat(r && r.c);
+    if (ts === null || !isFinite(nav) || !(nav > 0)) continue;
+    points.push({ ts: ts, nav: nav });
+  }
+  if (!points.length) return null;
+  points.sort(function (x, y) { return x.ts - y.ts; });
+  return { code: code, name: '', points: points };
 }
 
 /**
@@ -1156,8 +1224,9 @@ const server = http.createServer(async function (req, res) {
     /* ---------- 指数日 K（「最大回撤」参照用，v2.17） ---------- */
     if (pathname === '/api/index/kline' && method === 'GET') {
       const code = (parsed.query.code || '').trim();
-      if (!/^\d{6}$/.test(code)) {
-        return sendJson(res, 400, { ok: false, error: '指数代码必须是 6 位数字' });
+      // 6 位 A 股指数代码，或海外指数表内的代码（NDX / INX …）
+      if (!/^\d{6}$/.test(code) && !INDEX_KLINE_SOURCES[code]) {
+        return sendJson(res, 400, { ok: false, error: '指数代码应为 6 位数字（A 股指数）或 NDX / INX（海外指数）' });
       }
       const data = await getIndexKline(code);
       return sendJson(res, 200, { ok: true, data: data });

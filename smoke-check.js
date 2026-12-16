@@ -2114,18 +2114,22 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
   ok('参照按基金各自保存：state.mddRefs（持久化字段）',
      /mddRefs: \{\}/.test(html) && /mddRefs: state\.mddRefs/.test(html) &&
      /state\.mddRefs = normalizeMddRefs\(data\.mddRefs\)/.test(html));
-  ok('参照支持 自身 / 当前基金 / 列表基金 / 常用指数 / 手输指数代码',
+  ok('参照支持 自身 / 当前基金 / 列表基金 / 指数登记表（带代码）/ 手输指数代码',
      /function\s+mddRefOptionsHtml\s*\(/.test(html) && /value="self"/.test(html) &&
-     /value="current"/.test(html) && /'idx:' \+ COMMON_INDICES\[j\]\.code/.test(html) &&
-     /__custom__/.test(html) && /COMMON_INDICES\s*=\s*\[/.test(html));
-  ok('行内下拉 change 事件按基金写入 mddRefs（fundBody 委托）',
+     /value="current"/.test(html) && /'idx:' \+ ix\.code/.test(html) &&
+     /INDEX_REGISTRY\.length/.test(html) && /__custom__/.test(html) &&
+     /var INDEX_REGISTRY = \[/.test(html));
+  ok('指数选项展示「名称（代码）」', /ix\.name\) \+ '（' \+ escapeHtml\(ix\.code\) \+ '）<\/option>'/.test(html));
+  ok('行内下拉 change 事件按基金写入 mddRefs（fundBody 委托，显式 self 也落库以覆盖自动匹配）',
      /t\.tagName === 'SELECT' && t\.getAttribute\('data-mdd-code'\)/.test(html) &&
-     /state\.mddRefs\[mCode\] = refKey/.test(html) && /delete state\.mddRefs\[mCode\]/.test(html));
-  ok('mddRefInfo(code) 按基金解析参照（缺省 self → 该基金自身）',
+     /state\.mddRefs\[mCode\] = refKey/.test(html) &&
+     /显式选择一律落库/.test(html) && !/delete state\.mddRefs\[mCode\]/.test(html));
+  ok('mddRefInfo(code) 按基金解析参照（缺省走自动匹配 → 推断不出则 self 自身）',
      /function\s+mddRefInfo\(code\)/.test(html) && /key === 'self' \? code/.test(html) &&
-     /state\.mddRefs \|\| \{\}/.test(html) && /m\[code\] \|\| 'self'/.test(html));
-  ok('指数参照按 mddRefs 里选到的逐个自动拉取（ensureIndexDataIfNeeded 扫描 mddRefs）',
-     /for \(var i = 0; i < codes\.length; i\+\+\)/.test(html) && /state\.mddRefs \|\| \{\}/.test(html));
+     /function\s+mddRefKey\(code\)/.test(html) && /autoIndexCodeForName\(f\.name\)/.test(html) &&
+     /mddRefKey\(code\)/.test(html));
+  ok('指数参照按基金逐个自动拉取（ensureIndexDataIfNeeded 遍历 mddRefKey，含自动匹配的）',
+     /var k = mddRefKey\(codes\[i\]\)/.test(html) && /for \(var ic in want\)/.test(html));
   ok('建议买卖信号可忽略 / 恢复（signalDismissed 持久化 + × / ↺ 按钮）',
      /function\s+toggleSignalDismiss\s*\(/.test(html) && /data-act="sig-dismiss"/.test(html) &&
      /data-act="sig-restore"/.test(html) && /signalDismissed: state\.signalDismissed/.test(html) &&
@@ -2140,26 +2144,84 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
 
   /* ---- 纯函数重放：normalizeMddRef / normalizeMddRefs ---- */
   {
-    const src = extract('normalizeMddRef') + '\n' + extract('normalizeMddRefs');
-    const box = new Function(src + '\nreturn { normalizeMddRef, normalizeMddRefs };')();
-    ok('normalizeMddRef：self / current / 基金代码 / idx:指数 均保留',
+    const src =
+      (html.slice(html.indexOf('var INDEX_REGISTRY'), html.indexOf('];', html.indexOf('var INDEX_REGISTRY')) + 2)) + '\n' +
+      (extract('indexMeta') || 'function indexMeta(){return null;}') + '\n' +
+      (extract('isValidIndexCode') || 'function isValidIndexCode(){return false;}') + '\n' +
+      (extract('normalizeMddRef') || '') + '\n' + (extract('normalizeMddRefs') || '');
+    const box = new Function(src + '\nreturn { normalizeMddRef, normalizeMddRefs, isValidIndexCode };')();
+    ok('normalizeMddRef：self / current / 基金代码 / idx:A股6位 / idx:海外(NDX/INX) 均保留',
        box.normalizeMddRef('self') === 'self' && box.normalizeMddRef('current') === 'current' &&
-       box.normalizeMddRef('110022') === '110022' && box.normalizeMddRef('idx:000300') === 'idx:000300');
-    ok('normalizeMddRef：非法输入回退 self',
+       box.normalizeMddRef('110022') === '110022' && box.normalizeMddRef('idx:000300') === 'idx:000300' &&
+       box.normalizeMddRef('idx:NDX') === 'idx:NDX' && box.normalizeMddRef('idx:INX') === 'idx:INX');
+    ok('normalizeMddRef：非法输入回退 self（含未登记的海外指数代码）',
        box.normalizeMddRef('abc') === 'self' && box.normalizeMddRef(null) === 'self' &&
-       box.normalizeMddRef('idx:12') === 'self');
+       box.normalizeMddRef('idx:12') === 'self' && box.normalizeMddRef('idx:XYZ') === 'self');
     const refs = box.normalizeMddRefs({
       '110022': 'idx:000300', '110026': '161725', '161725': 'current',
       '000001': 'self', 'abc': 'idx:000300', '999999': 'garbage'
     });
-    ok('normalizeMddRefs：只保留 6 位基金代码键、丢弃 self 与非法值',
+    ok('normalizeMddRefs：只保留 6 位基金代码键；显式 self 保留（覆盖自动匹配）、非法值归一为 self',
        refs['110022'] === 'idx:000300' && refs['110026'] === '161725' &&
-       refs['161725'] === 'current' && refs['000001'] === undefined &&
-       refs['abc'] === undefined && refs['999999'] === undefined &&
-       Object.keys(refs).length === 3, JSON.stringify(refs));
+       refs['161725'] === 'current' && refs['000001'] === 'self' &&
+       refs['999999'] === 'self' && refs['abc'] === undefined &&
+       Object.keys(refs).length === 5, JSON.stringify(refs));
     ok('normalizeMddRefs：非对象输入安全返回空表',
        Object.keys(box.normalizeMddRefs(null)).length === 0 &&
        Object.keys(box.normalizeMddRefs([])).length === 0);
+  }
+
+  /* ---- 指数登记表与基金名称 → 指数自动匹配（v2.17.2） ---- */
+  {
+    const regSlice = html.slice(html.indexOf('var INDEX_REGISTRY'), html.indexOf('];', html.indexOf('var INDEX_REGISTRY')) + 2);
+    ok('指数登记表含 12 个指数并带官方代码（A 股 10 + 美股 2）',
+       /code: '000300', name: '沪深300'/.test(html) && /code: '000510', name: '中证A500'/.test(html) &&
+       /code: '399989', name: '中证医疗'/.test(html) && /code: '000688', name: '科创50'/.test(html) &&
+       /code: 'NDX', name: '纳斯达克100'/.test(html) && /code: 'INX', name: '标普500'/.test(html) &&
+       (new Function('return ' + regSlice.replace(/^var\s+INDEX_REGISTRY\s*=\s*/, '').replace(/;$/, ''))().length === 12));
+    ok('未纳入清单写进注释（中证红利 000922 新浪停更 / 93xxxx / H30533 / 恒生 / 中债）',
+       /中证红利 000922（新浪该代码数据停在 2019-01/.test(html) && /93xxxx/.test(html) &&
+       /H30533/.test(html) && /恒生系列/.test(html));
+    const rStart = html.indexOf('var AUTO_INDEX_RULES');
+    const rulesSrc = html.slice(rStart, html.indexOf('\n];', rStart) + 3);
+    const src = rulesSrc + '\n' +
+      (extract('autoIndexCodeForName') || 'function autoIndexCodeForName(){return null;}');
+    const box = new Function(src + '\nreturn { autoIndexCodeForName };')();
+    ok('自动匹配规则数组含「不可用拦截」分组（恒生 / 中债 / 海外中国互联网 / 消费50 / 红利低波 / 东方红 / 中证红利）',
+       /\[\/恒生\/, null\]/.test(html) && /\[\/中债\|国债\|债券\|国开债\|信用债\/, null\]/.test(html) &&
+       /\[\/海外中国互联网\|中国互联网\/, null\]/.test(html) && /\[\/消费50\/, null\]/.test(html) &&
+       /\[\/红利低波\/, null\]/.test(html) && /\[\/东方红\/, null\]/.test(html) &&
+       /\[\/中证红利\/, null\]/.test(html));
+    const cases = [
+      ['易方达沪深300ETF联接A', '000300'],
+      ['易方达创业板ETF联接A', '399006'],
+      ['易方达上证科创50联接A', '000688'],
+      ['易方达中证A500ETF联接A', '000510'],
+      ['易方达中证1000ETF联接A', '000852'],
+      ['易方达中证500ETF联接发起式A', '000905'],
+      ['华宝医疗ETF联接A', '399989'],
+      ['南方纳斯达克100指数发起(QDII)A', 'NDX'],
+      ['天弘标普500发起(QDII-FOF)A', 'INX'],
+      // 暂不可用 / 非单一指数 → null（保持「自身」）
+      ['易方达中证红利ETF联接发起式A', null],           // 中证红利 000922：新浪停更 2019-01，暂不自动匹配
+      ['博时恒生医疗保健ETF发起式联接(QDII)A', null],   // 恒生系（不能被「医疗」误匹配到中证医疗）
+      ['天弘恒生科技ETF联接A', null],
+      ['交银中证海外中国互联网指数(LOF)A', null],
+      ['易方达中证海外中国互联网50ETF联接(QDII)A', null],
+      ['东方红中证东方红红利低波动指数A', null],          // 93xxxx 定制指数，不能被「中证红利」误匹配
+      ['富国中证消费50ETF联接A', null],
+      ['易方达中债新综指发起式(LOF)A', null],
+      ['广发中债7-10年国开债指数A', null],
+      ['汇添富消费行业混合A', null],
+      ['', null], [null, null]
+    ];
+    let wrong = [];
+    for (const [nm, exp] of cases) {
+      const got = box.autoIndexCodeForName(nm);
+      if (got !== exp) wrong.push((nm || 'null') + ' → ' + got + ' (expect ' + exp + ')');
+    }
+    ok('按基金名称自动匹配跟踪指数（19 只真实基金名 + 空值，全部符合预期：9 只命中 / 10 只保持自身）',
+       wrong.length === 0, wrong.join(' ; '));
   }
 
   /* ---- 纯函数重放：buildSignals（含顾比 1 个月方向并入） ---- */

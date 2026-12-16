@@ -135,6 +135,13 @@ function makeFetch(storeRef, navRef) {
       const cm = u.match(/code=(\d+)/);
       const reqCode = cm ? cm[1] : '110022';
       if (reqCode === '888881') return Promise.resolve(jsonRes(DEEP_FUND));
+      if (reqCode === '110020') {
+        // v2.17.2：名称含「沪深300」→ 自动匹配 idx:000300
+        return Promise.resolve(jsonRes({
+          ok: true,
+          data: Object.assign({}, FUND_DETAIL.data, { code: '110020', name: '易方达沪深300ETF联接A' })
+        }));
+      }
       return Promise.resolve(jsonRes({
         ok: true,
         data: Object.assign({}, FUND_DETAIL.data, { code: reqCode })
@@ -692,8 +699,8 @@ function wait(ms) {
     sel2.value = 'self';
     sel2.dispatchEvent(new window.Event('change', { bubbles: true }));
     await wait(450);
-    check('改回「自身」后 mddRefs 清空、数值恢复自身回撤',
-          !!(storeRef.data && storeRef.data.mddRefs && !storeRef.data.mddRefs['110022']) &&
+    check('改回「自身」后显式落库 self（覆盖自动匹配）、数值恢复自身回撤',
+          !!(storeRef.data && storeRef.data.mddRefs && storeRef.data.mddRefs['110022'] === 'self') &&
           Math.abs(parseFloat(valText()) - ddMin) < 0.05, valText().slice(0, 40));
   }
 
@@ -1482,6 +1489,39 @@ function wait(ms) {
               JSON.stringify(storeRef.data && storeRef.data.signalDismissed));
       }
     }
+  }
+
+  /* ---- v2.17.2：按基金名称自动匹配跟踪指数为「最大回撤」参照（沪深300ETF联接 → idx:000300） ---- */
+  {
+    const fi = doc.getElementById('fundInput'), lb = doc.getElementById('btnLoadFund');
+    fi.value = '110020';
+    lb.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await wait(800);
+    check('沪深300ETF联接基金已加载为当前基金', doc.getElementById('metaCode').textContent === '110020',
+          doc.getElementById('metaCode').textContent);
+
+    const rowOf = () => doc.querySelector('#fundBody tr[data-code="110020"]');
+    const selOf = () => rowOf() ? rowOf().querySelector('select[data-mdd-code="110020"]') : null;
+    check('未手动设置时自动选中跟踪指数 idx:000300（沪深300）',
+          !!selOf() && selOf().value === 'idx:000300', selOf() ? selOf().value : 'missing');
+    check('自动匹配的指数已自动拉取并显示（模拟指数 -25.00%）',
+          !!rowOf() && rowOf().querySelector('[data-label="最大回撤"]').textContent.indexOf('-25.00%') >= 0,
+          rowOf() ? rowOf().querySelector('[data-label="最大回撤"]').textContent.slice(0, 40) : 'no row');
+    check('指数选项显示「名称（代码）」', !!selOf() &&
+          selOf().querySelector('option[value="idx:000300"]').textContent.indexOf('沪深300（000300）') >= 0,
+          selOf() ? selOf().querySelector('option[value="idx:000300"]').textContent : 'missing');
+
+    // 下拉改选「自身」→ 显式覆盖自动匹配并落库
+    selOf().value = 'self';
+    selOf().dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(450);
+    check('改选「自身」后显式落库 mddRefs=self（覆盖自动匹配）',
+          !!(storeRef.data && storeRef.data.mddRefs && storeRef.data.mddRefs['110020'] === 'self') &&
+          selOf().value === 'self', JSON.stringify(storeRef.data && storeRef.data.mddRefs));
+    check('改选「自身」后显示该基金自身最大回撤（不再是 -25.00%）',
+          rowOf() && rowOf().querySelector('[data-label="最大回撤"]').textContent.indexOf('-25.00%') < 0 &&
+          /-\d+\.\d+%/.test(rowOf().querySelector('[data-label="最大回撤"]').textContent),
+          rowOf() ? rowOf().querySelector('[data-label="最大回撤"]').textContent.slice(0, 40) : 'no row');
   }
 
   console.log('\n' + '='.repeat(58));
