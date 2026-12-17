@@ -455,6 +455,13 @@ th.sortable:hover { color: var(--text); }
   font-variant-numeric: tabular-nums;
 }
 .advice-note { margin-top: 6px; color: var(--text-faint); font-size: 11.5px; }
+.advice-backtest {
+  margin-top: 8px; padding-top: 7px;
+  border-top: 1px dashed var(--border-soft);
+  color: var(--text-dim); font-size: 12px; line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.advice-bt-note { margin-top: 2px; color: var(--text-faint); font-size: 11px; }
 
 /* 提醒买入卖出规则卡片（顾比建议右侧） */
 .signal-rules {
@@ -761,7 +768,7 @@ th.num { text-align: right; }
             <th class="num sortable" data-sort="vsSell" style="width: 92px; text-align: center;" title="最新净值相对最后一次卖出净值的涨跌幅（含分红）；无卖出记录时留空">较前次卖出<span class="sort-arrow" data-arrow="vsSell"></span></th>
             <th class="num" style="width: 132px; text-align: center;" title="每只基金各自设置参照（默认「自身」）：可在该行下拉改选其它基金或指数。数值 = 该参照的成立以来最大回撤，同时与最大涨幅一起作为该行「建议买卖」的阈值参照">最大回撤</th>
             <th class="num" style="width: 92px; text-align: center;" title="最新净值相对所选区间内最高点的回撤（随图表区间变化）；最新净值即区间最高点时为 0">当前回撤</th>
-            <th class="num" style="width: 196px; text-align: center;" title="① 本轮回撤期间无买入且当前回撤 ≥ 最大回撤×1/3 → 买入；② 较上次买入下跌 ≥ 最大回撤×1/6 → 买入；③ 本轮上涨期间无卖出且当前上涨 ≥ 最大涨幅×1/3 → 卖出；④ 较上次卖出上涨 ≥ 最大涨幅×1/6 → 卖出；⑤ 顾比方向与「顾比均线 · 操作建议」一致（买入→看多；卖出/减仓→看空；持有/观望不提醒）。买卖信号可同时出现，各标来源；点 × 忽略、点 ↺ 恢复">建议买卖</th>
+            <th class="num" style="width: 196px; text-align: center;" title="① 本轮回撤期间无买入且当前回撤 ≥ 最大回撤×1/3 → 买入；② 较上次买入下跌 ≥ 最大回撤×1/6 → 买入；③ 本轮上涨期间无卖出且当前上涨 ≥ 最大涨幅×1/3 → 卖出；④ 较上次卖出上涨 ≥ 最大涨幅×1/6 → 卖出；⑤ 顾比方向与「顾比均线 · 操作建议」一致（按复权净值判定：买入→顾比看多；卖出→顾比看空；减仓→顾比减仓；持有/观望不提醒）。定投定位：顾比只调节追加力度，回撤类买点命中时顾比偏空不单独生成卖出信号。买卖信号可同时出现，各标来源；点 × 忽略、点 ↺ 恢复">建议买卖</th>
             <th class="num" style="width: 230px; text-align: center;">操作</th>
           </tr>
         </thead>
@@ -866,9 +873,9 @@ th.num { text-align: right; }
           <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">较上次买入</span></span>最新净值较上次买入下跌 ≥ 最大回撤 × 1/6</li>
           <li><span class="sig sig-sell"><b>卖出</b><span class="sig-src">上涨1/3</span></span>本轮上涨期间没有卖出，且当前上涨 ≥ 最大涨幅 × 1/3</li>
           <li><span class="sig sig-sell"><b>卖出</b><span class="sig-src">较上次卖出</span></span>最新净值较上次卖出上涨 ≥ 最大涨幅 × 1/6</li>
-          <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">顾比看多</span></span><span class="sig sig-sell"><b>卖出</b><span class="sig-src">顾比看空</span></span>与「顾比均线 · 操作建议」一致：建议买入→看多，建议卖出 / 减仓→看空，持有 / 观望不提醒</li>
+          <li><span class="sig sig-buy"><b>买入</b><span class="sig-src">顾比看多</span></span><span class="sig sig-sell"><b>卖出</b><span class="sig-src">顾比看空</span></span><span class="sig sig-sell"><b>卖出</b><span class="sig-src">顾比减仓</span></span>与「顾比均线 · 操作建议」一致（按含分红复权净值判定）：建议买入→顾比看多；卖出→顾比看空；减仓→顾比减仓；持有 / 观望不提醒。定投定位：只调节追加力度（看多可加投；看空 / 减仓暂缓追加，不构成赎回建议）。回撤类买点（回撤1/3、较上次买入）同时命中时，以买点为主，顾比看空 / 减仓不单独生成卖出信号</li>
         </ul>
-        <div class="advice-note">「最大回撤 / 最大涨幅」= 该基金「最大回撤」列所选参照（自身 / 列表基金 / 指数）成立以来的最大回撤 / 最大涨幅；「当前回撤 / 当前上涨」按图表所选区间计算；回撤 / 上涨期间指从本轮最高 / 最低净值日起。多条可同时命中；点 × 忽略后，净值更新再重新评估。</div>
+        <div class="advice-note">「最大回撤 / 最大涨幅」= 该基金「最大回撤」列所选参照（自身 / 列表基金 / 指数）成立以来的最大回撤 / 最大涨幅；「当前回撤 / 当前上涨」按图表所选区间计算；回撤 / 上涨期间指从本轮最高 / 最低净值日起。多条可同时命中；点 × 忽略后，净值更新再重新评估。顾比规则详见「顾比均线 · 操作建议」面板（斜率死区 ±0.15%、乖离上限 8%）。</div>
       </div>
     </div>
   </div>
@@ -2123,6 +2130,43 @@ function computeEMA(points, n) {
   return map;
 }
 
+/**
+ * 顾比均线用复权净值序列（v2.20，前复权口径）：用每日含分红增长率（daily，官方 JZZZL）连乘
+ * 得到总回报指数，再按最新单位净值缩放（末点 = 最新单位净值）。daily 缺失时回退累计净值差修正
+ * （同 adjReturnPct 口径），再缺则用单位净值比值。返回与 points 等长、ts 一致的 [{ ts, nav }]。
+ * 目的：消除分红除息日单位净值跳空造成的假死叉 / 假跌破。
+ */
+function computeAdjNavPoints(points) {
+  var out = [];
+  if (!points || !points.length) return out;
+  var idx = [1];
+  for (var i = 1; i < points.length; i++) {
+    var prev = points[i - 1], cur = points[i];
+    var r = null;
+    if (cur && cur.nav > 0 && prev && prev.nav > 0) {
+      if (typeof cur.daily === 'number' && isFinite(cur.daily)) {
+        r = cur.daily / 100;
+      } else {
+        var pct = adjReturnPct(prev, cur);
+        r = (pct != null && isFinite(pct)) ? pct / 100 : (cur.nav / prev.nav - 1);
+      }
+    }
+    idx[i] = idx[i - 1] * (1 + (r == null || !isFinite(r) ? 0 : r));
+    if (!(idx[i] > 0)) idx[i] = idx[i - 1];
+  }
+  var lastIdx = idx[idx.length - 1];
+  var lastNav = points[points.length - 1].nav;
+  var scale = (lastIdx > 0 && lastNav > 0) ? lastNav / lastIdx : 1;
+  for (var j = 0; j < points.length; j++) out.push({ ts: points[j].ts, nav: idx[j] * scale });
+  return out;
+}
+
+/** 顾比均线的完整输入（v2.20）：复权净值点 + 均线；分析与「操作建议」面板 / 列表方向共用 */
+function gmmaForPoints(points) {
+  var adj = computeAdjNavPoints(points);
+  return { points: adj, gmma: computeGMMA(adj) };
+}
+
 /** 顾比均线：短期组（3/5/8/10/12/15）与长期组（30/35/40/45/50/60）各 6 条 EMA */
 function computeGMMA(points) {
   var short = [], long = [], i;
@@ -2183,6 +2227,16 @@ function findGmmaCrosses(points, gmma, fromIdx, toIdx) {
 /** 顾比信号窗口（交易日）：最近 N 个交易日内出现金叉/死叉即在列表标记 */
 var GMMA_SIGNAL_WINDOW = 10;
 
+/** 顾比判定参数（v2.20 定投向优化） */
+var GMMA_SLOPE_EPS = 0.15;        // 5 日斜率死区（%）：|斜率| 小于它视为「走平」，避免在 0 附近反复抖动
+var GMMA_BIAS_MAX = 8;            // 追高保护：短期组均值高于长期组均值 ≥ 8% 时不再提示「买入」
+var GMMA_FRESH_CROSS_DAYS = 10;   // 「新鲜交叉」窗口（交易日）：只认此窗口内最近一次金叉 / 死叉
+
+/** 顾比建议历史回放参数（v2.20）：最近 500 个交易日、每 5 个交易日评估一次、观察其后 20 个交易日 */
+var GMMA_BT_WINDOW = 500;
+var GMMA_BT_STEP = 5;
+var GMMA_BT_HORIZON = 20;
+
 /**
  * 检测基金最近 GMMA_SIGNAL_WINDOW 个交易日内的顾比均线金叉/死叉计数（窗口交叉统计工具；
  * v2.19 起列表「顾比看多 / 看空」改用 gmmaDirFromAdvice(analyzeGmmaAt(...))，不再用它判方向）。
@@ -2219,19 +2273,29 @@ function gmmaRecentCross(fund, days, gmmaPre) {
 }
 
 /**
- * 列表「顾比看多 / 顾比看空」方向（v2.19）：直接复用 analyzeGmmaAt() 对最新净值的
- * 操作建议结论，保证与图表下方「顾比均线 · 操作建议」面板完全一致：
- *   action=buy              → side='buy'，看多
- *   action=sell / reduce    → side='sell'，看空（减仓同属看空方向）
- *   action=hold / wait / none → null（不产生买入 / 卖出提醒）
+ * 列表「顾比看多 / 顾比看空 / 顾比减仓」方向（v2.19 起复用 analyzeGmmaAt 结论；v2.20 拆出减仓 + 定投语义）：
+ *   action=buy              → side='buy'，看多（定投可正常投入或适度加投）
+ *   action=sell             → side='sell'，看空（定投暂缓追加，不构成赎回建议）
+ *   action=reduce           → side='sell'，减仓（同上；与「看空」分开展示）
+ *   action=hold / wait / none → null（不产生提醒）
  * 不再单独看近 1 个月是否有金叉 / 死叉。
  */
 function gmmaDirFromAdvice(a) {
   if (!a || !a.ok) return null;
   var reason = a.reasons && a.reasons.length ? a.reasons[a.reasons.length - 1] : '';
-  var tip = '与顾比操作建议一致：' + (a.label || '') + (reason ? ' · ' + reason : '');
-  if (a.action === 'buy') return { side: 'buy', label: '看多', tip: tip };
-  if (a.action === 'sell' || a.action === 'reduce') return { side: 'sell', label: '看空', tip: tip };
+  var head = '与顾比操作建议一致：' + (a.label || '') + (reason ? ' · ' + reason : '');
+  if (a.action === 'buy') {
+    return { side: 'buy', label: '看多', action: 'buy',
+             tip: head + '。定投：可正常投入或适度加投' };
+  }
+  if (a.action === 'reduce') {
+    return { side: 'sell', label: '减仓', action: 'reduce',
+             tip: head + '。定投：暂缓追加（不构成赎回建议）' };
+  }
+  if (a.action === 'sell') {
+    return { side: 'sell', label: '看空', action: 'sell',
+             tip: head + '。定投：暂缓追加（不构成赎回建议）' };
+  }
   return null;
 }
 
@@ -2240,13 +2304,19 @@ function gmmaDirFromAdvice(a) {
  * 返回 { ok, action, label, tone, reasons[], stats }
  *   action：buy 买入/加仓 · hold 持有 · wait 观望 · reduce 减仓 · sell 卖出/回避 · none 数据不足
  *   tone  ：up（红）| down（绿）| info（蓝）| flat（灰），决定面板左边条与徽章配色
+ * 输入要求（v2.20）：points 应为「含分红复权」净值序列（computeAdjNavPoints），消除分红除息跳空。
  *
- * 判定依据（顾比均线经典用法）：
+ * 判定依据（顾比均线经典用法 + 定投定位）：
  *   1) 价格相对长期组的位置（支撑/压力）
- *   2) 两组均线的方向（5 日斜率）与分离程度（组内带宽变化 = 发散/收敛）
- *   3) 短期组与长期组均值的金叉/死叉（近 10 个交易日内的新鲜信号优先）
+ *   2) 两组均线的方向（5 日斜率，带 ±GMMA_SLOPE_EPS% 死区；走平不再当上行/下行）
+ *   3) 短期组与长期组均值的金叉/死叉（近 GMMA_FRESH_CROSS_DAYS 个交易日内的新鲜信号优先）
+ *   4) 追高保护：短期组均值相对长期组乖离 > GMMA_BIAS_MAX% 时不给买入
+ * 定投定位：建议只调节「投入力度」，不是定投开关 ——
+ *   买入/加仓 = 可正常投入或适度加投；持有/观望 = 正常定投；减仓/卖出 = 暂缓追加（不构成赎回建议）。
+ * 分支顺序（v2.20）：新鲜交叉 → 跌破下轨+长期组上行（深度回调分批加仓）→ 多头排列
+ *   （净值在带内一律回调买入，不再因排列更强而只给持有）→ 空头确认 → 站上长期组 → 带内 → 跌破下轨 → 观望。
  */
-function analyzeGmmaAt(points, gmma, endIdx) {
+function analyzeGmmaAt(points, gmma, endIdx, crossesPre) {
   var out = { ok: false, action: 'none', label: '数据不足', tone: 'flat', reasons: [], stats: null };
   if (!points || !gmma || !points.length || endIdx == null || endIdx < 0 || endIdx >= points.length) {
     out.reasons = ['暂无净值数据，请先加载净值'];
@@ -2280,10 +2350,12 @@ function analyzeGmmaAt(points, gmma, endIdx) {
   var shortAboveLong = sv.min > lv.max;
   var shortBelowLong = sv.max < lv.min;
 
-  var crosses = findGmmaCrosses(points, gmma, GMMA_LONG_SEED_IDX + 1, endIdx);
+  // crossesPre（可选）：已算好的全历史交叉列表，供历史回放复用，避免每次评估重扫全序列
+  if (!crossesPre) crossesPre = findGmmaCrosses(points, gmma, GMMA_LONG_SEED_IDX + 1, endIdx);
   var lastCross = null;
-  for (var c = crosses.length - 1; c >= 0; c--) {
-    if (endIdx - crosses[c].idx <= 10) { lastCross = crosses[c]; break; }  // 只认近 10 个交易日的新鲜信号
+  for (var c = crossesPre.length - 1; c >= 0; c--) {
+    if (crossesPre[c].idx > endIdx) continue;
+    if (endIdx - crossesPre[c].idx <= GMMA_FRESH_CROSS_DAYS) { lastCross = crossesPre[c]; break; }
   }
 
   out.ok = true;
@@ -2295,6 +2367,12 @@ function analyzeGmmaAt(points, gmma, endIdx) {
     bias: bias, shortWidth: shortWidth, shortWidth10: shortWidth10
   };
 
+  // v2.20：5 日斜率加死区（|斜率| < EPS 视为走平）；乖离超过上限触发追高保护
+  var longUp = longSlope != null && longSlope > GMMA_SLOPE_EPS;
+  var longDown = longSlope != null && longSlope < -GMMA_SLOPE_EPS;
+  var shortUp = shortSlope != null && shortSlope > GMMA_SLOPE_EPS;
+  var biasHigh = bias > GMMA_BIAS_MAX;
+
   // 公共事实行：先摆数据，再下结论
   var R = [];
   R.push('净值 ' + f4(price) + (aboveLong ? '，高于长期组上轨 ' + f4(lv.max)
@@ -2304,71 +2382,148 @@ function analyzeGmmaAt(points, gmma, endIdx) {
     (shortWidth10 == null ? '' : shortWidth >= shortWidth10
       ? '，组内发散（带宽 ' + shortWidth.toFixed(2) + '%，10 日前 ' + shortWidth10.toFixed(2) + '%）'
       : '，组内收敛（带宽 ' + shortWidth.toFixed(2) + '%，10 日前 ' + shortWidth10.toFixed(2) + '%）'));
-  R.push('长期组（30~60 日 EMA）均值 ' + f4(lv.avg) + '，5 日斜率 ' + (longSlope == null ? '—' : pct(longSlope)));
-  R.push('短期组相对长期组乖离 ' + pct(bias));
+  R.push('长期组（30~60 日 EMA）均值 ' + f4(lv.avg) + '，5 日斜率 ' + (longSlope == null ? '—' : pct(longSlope)) +
+    (longSlope == null ? '' : (longUp ? '（上行）' : longDown ? '（下行）' : '（走平，|斜率| ≤ ' + GMMA_SLOPE_EPS + '%）')));
+  R.push('短期组相对长期组乖离 ' + pct(bias) + (biasHigh ? '（超过追高上限 ' + GMMA_BIAS_MAX + '%）' : ''));
   if (lastCross) {
     R.push((lastCross.type === 'golden' ? '近期出现金叉' : '近期出现死叉') +
       '（短期组均值' + (lastCross.type === 'golden' ? '上' : '下') + '穿长期组均值，' +
       (endIdx - lastCross.idx) + ' 个交易日前）');
   }
 
-  var longUp = longSlope != null && longSlope > 0;
-  var longDown = longSlope != null && longSlope < 0;
-  var shortUp = shortSlope != null && shortSlope > 0;
-
   if (lastCross && lastCross.type === 'golden') {
-    if (longUp) {
-      out.action = 'buy'; out.tone = 'up';
-      out.label = '买入 / 加仓（金叉 + 长期组转多）';
-      R.push('金叉出现且长期组已拐头向上，趋势反转得到长期组确认，可分批买入');
+    if (belowLong) {
+      out.action = 'wait'; out.tone = 'flat';
+      out.label = '观望（金叉但净值仍在长期组下轨下方）';
+      R.push('金叉出现，但净值仍低于长期组下轨 ' + f4(lv.min) + '：趋势反转尚未得到价格确认；定投可照常，暂不额外加投，等站回长期组带内');
+    } else if (longUp) {
+      if (biasHigh) {
+        out.action = 'hold'; out.tone = 'info';
+        out.label = '持有（金叉但乖离偏高，不追高）';
+        R.push('金叉出现且长期组向上，但短期组相对长期组乖离 ' + pct(bias) + ' 已超过 ' + GMMA_BIAS_MAX +
+          '%：不追高；定投可暂缓追加，等回踩长期组带或乖离收敛');
+      } else {
+        out.action = 'buy'; out.tone = 'up';
+        out.label = '买入 / 加仓（金叉 + 长期组转多）';
+        R.push('金叉出现且长期组已拐头向上，趋势反转得到长期组确认，可分批买入；定投可正常投入或适度加投');
+      }
     } else {
       out.action = 'wait'; out.tone = 'flat';
-      out.label = '观望（金叉初期，长期组仍下行）';
-      R.push('长期组仍在下行，此金叉可能只是超跌反弹；待长期组走平转上、短期组站稳长期组上方后再介入');
+      out.label = longDown ? '观望（金叉初期，长期组仍下行）' : '观望（金叉初期，长期组走平）';
+      R.push(longDown
+        ? '长期组仍在下行，此金叉可能只是超跌反弹；待长期组走平转上、短期组站稳长期组上方后再考虑加投'
+        : '长期组走平但尚未转上（5 日斜率在死区内），等长期组确认向上后再加投；定投可照常');
     }
   } else if (lastCross && lastCross.type === 'death') {
     if (longDown) {
       out.action = 'sell'; out.tone = 'down';
       out.label = '卖出 / 回避（死叉 + 长期组走空）';
-      R.push('死叉出现且长期组同步下行，下跌趋势得到长期组确认，建议卖出或回避');
+      R.push('死叉出现且长期组同步下行，下跌趋势得到长期组确认；定投可暂缓追加，已持仓者考虑减仓 / 回避');
+    } else if (longUp) {
+      out.action = 'hold'; out.tone = 'info';
+      out.label = '持有（死叉但长期组仍上行' + (belowLong ? '，已跌破下轨' : '') + '）';
+      R.push(belowLong
+        ? '长期组仍在上行，本次死叉更可能是上升趋势中的深回调；但已跌破长期组下轨，先持有观察、暂缓加投，等站回长期组带内'
+        : '长期组仍在上行，本次死叉更可能是上升趋势中的回调；持仓者可继续持有，若有效跌破长期组下轨再考虑减仓');
     } else {
       out.action = 'hold'; out.tone = 'info';
-      out.label = '持有观望（死叉但长期组仍上行）';
-      R.push('长期组仍在上行，本次死叉更可能是上升趋势中的回调；持仓者可继续持有，若有效跌破长期组下轨再离场');
+      out.label = belowLong ? '持有观望（死叉 + 跌破下轨，长期组走平）' : '持有（死叉但长期组走平）';
+      R.push('长期组走平、方向未确认：持仓者持有观察；定投可暂缓追加，等长期组方向明朗');
     }
-  } else if (shortAboveLong && longUp && shortUp) {
+  } else if (belowLong && longUp) {
+    out.action = 'buy'; out.tone = 'up';
+    out.label = '分批加仓（跌破长期组下轨，长期组仍上行）';
+    R.push('净值跌破长期组下轨 ' + f4(lv.min) + '，但长期组仍向上：属上升趋势中的深度回调；定投可分批加仓、控制节奏，若长期组转向走平或下行则停止加仓');
+  } else if (shortAboveLong && longUp) {
     if (aboveLong) {
-      out.action = 'buy'; out.tone = 'up';
-      out.label = '买入 / 持有（多头趋势确认）';
-      R.push('短期组整体位于长期组上方且两组同向上行，多头趋势确认；无持仓可顺势分批买入，已持仓继续持有');
-      if (shortWidth10 != null && shortWidth < shortWidth10 * 0.6) {
-        R.push('注意：短期组明显收敛，短期动能减弱，本次买入宜放慢节奏、分批进行');
+      if (!shortUp) {
+        out.action = 'hold'; out.tone = 'info';
+        out.label = '持有（上升趋势中的整理）';
+        R.push('净值仍在长期组上方、长期组上行，但短期组走平或回落，属上升趋势中的整理；持有为主，暂不追高加仓');
+      } else if (biasHigh) {
+        out.action = 'hold'; out.tone = 'info';
+        out.label = '持有（乖离偏高，不追高）';
+        R.push('多头排列完整但短期组相对长期组乖离 ' + pct(bias) + ' 已超过 ' + GMMA_BIAS_MAX +
+          '%：不追高；等回踩长期组带或乖离收敛后再加投');
+      } else {
+        out.action = 'buy'; out.tone = 'up';
+        out.label = '买入 / 持有（多头趋势确认）';
+        R.push('短期组整体位于长期组上方且两组同向上行，多头趋势确认；无持仓可顺势分批买入，已持仓继续持有；定投可正常投入或适度加投');
+        if (shortWidth10 != null && shortWidth < shortWidth10 * 0.6) {
+          R.push('注意：短期组明显收敛，短期动能减弱，本次买入宜放慢节奏、分批进行');
+        }
       }
+    } else if (!belowLong) {
+      out.action = 'buy'; out.tone = 'up';
+      out.label = '回调买入（多头趋势中的长期组支撑）';
+      R.push('多头排列完整且两组均向上，净值回踩至长期组带内（' + f4(lv.min) + ' ~ ' + f4(lv.max) +
+        '）：长期组构成动态支撑，是较好的分批买入 / 加投位置；不再因排列强而只给持有');
     } else {
       out.action = 'hold'; out.tone = 'info';
-      out.label = '持有（多头趋势未破）';
-      R.push('两组均线呈多头排列，但净值短暂跌回长期组带内；趋势未破，持仓者持有观察');
+      out.label = '持有观察（短期组仍在上方，净值跌破下轨）';
+      R.push('短期组整体仍在长期组上方，但净值已跌破长期组下轨，走势背离；先持有观察，暂缓加投');
     }
-  } else if (shortBelowLong && longDown && !shortUp) {
-    out.action = 'sell'; out.tone = 'down';
-    out.label = '卖出 / 回避（空头趋势确认）';
-    R.push('短期组整体位于长期组下方且两组同向下行，空头趋势确认；已持仓建议分批离场，空仓者回避');
-  } else if (aboveLong && longUp && !shortUp) {
-    out.action = 'hold'; out.tone = 'info';
-    out.label = '持有（上升趋势中的整理）';
-    R.push('净值仍在长期组上方、长期组上行，但短期组走平或回落，属上升趋势中的整理；持有为主，暂不追高加仓');
   } else if (!aboveLong && !belowLong && longUp) {
     out.action = 'buy'; out.tone = 'up';
     out.label = '回调买入（长期组支撑）';
-    R.push('净值回调至长期组带内而长期组仍上行，长期组构成动态支撑，可分批买入；若有效跌破长期组下轨则止损离场');
-  } else if (!aboveLong && !belowLong && longDown) {
-    out.action = 'reduce'; out.tone = 'down';
-    out.label = '减仓（反弹至长期组压力）';
-    R.push('净值反弹至长期组带内而长期组仍下行，长期组构成压力区，已持仓建议逢高减仓；未突破并站稳长期组上轨前不追买');
-  } else if (belowLong && longDown) {
-    out.action = 'sell'; out.tone = 'down';
-    out.label = '卖出（跌破长期组）';
-    R.push('净值已跌破长期组下轨且长期组下行，弱势确认，建议离场观望');
+    R.push('净值回调至长期组带内而长期组仍上行，长期组构成动态支撑，可分批买入；若有效跌破长期组下轨则暂停加仓');
+  } else if (shortBelowLong && longDown) {
+    if (shortUp) {
+      out.action = 'reduce'; out.tone = 'down';
+      out.label = '减仓（空头趋势中的短线反弹）';
+      R.push('短期组整体仍位于长期组下方、长期组下行，短线反弹（短期组向上）接近长期组压力；定投暂缓追加，已持仓者可借反弹减仓');
+    } else {
+      out.action = 'sell'; out.tone = 'down';
+      out.label = '卖出 / 回避（空头趋势确认）';
+      R.push('短期组整体位于长期组下方且两组同向下行，空头趋势确认；已持仓建议分批离场，空仓者回避');
+    }
+  } else if (aboveLong) {
+    if (longUp) {
+      if (shortUp) {
+        if (biasHigh) {
+          out.action = 'hold'; out.tone = 'info';
+          out.label = '持有（乖离偏高，不追高）';
+          R.push('净值站上长期组上轨、两组向上，但乖离 ' + pct(bias) + ' 已超过 ' + GMMA_BIAS_MAX +
+            '%：不追高，等回踩长期组带或乖离收敛后再加投');
+        } else {
+          out.action = 'buy'; out.tone = 'up';
+          out.label = '买入（站上长期组，趋势偏强）';
+          R.push('净值站上长期组上轨且长期组向上，短期组同步上行（尚未形成完整多头排列）：可分批买入，回踩长期组带内更佳');
+        }
+      } else {
+        out.action = 'hold'; out.tone = 'info';
+        out.label = '持有（上升趋势中的整理）';
+        R.push('净值仍在长期组上方、长期组上行，但短期组走平或回落，属上升趋势中的整理；持有为主，暂不追高加仓');
+      }
+    } else if (longDown) {
+      out.action = 'wait'; out.tone = 'flat';
+      out.label = '观望（长期组仍下行，反弹不追）';
+      R.push('净值虽在长期组上方，但长期组仍在下行：属下跌趋势中的反弹压力区；不追高，定投可暂缓追加，等长期组走平转上');
+    } else {
+      out.action = 'wait'; out.tone = 'flat';
+      out.label = '观望（长期组走平，方向待定）';
+      R.push('净值在长期组上方但长期组走平（5 日斜率在死区内）：方向未明，等待长期组选择方向');
+    }
+  } else if (!aboveLong && !belowLong) {
+    if (longDown) {
+      out.action = 'reduce'; out.tone = 'down';
+      out.label = '减仓（反弹至长期组压力）';
+      R.push('净值反弹至长期组带内而长期组仍下行，长期组构成压力区；已持仓建议逢高减仓，未突破并站稳长期组上轨前不追买');
+    } else {
+      out.action = 'wait'; out.tone = 'flat';
+      out.label = '观望（长期组走平，方向待定）';
+      R.push('净值位于长期组带内、长期组走平：方向未明，等待长期组选择方向');
+    }
+  } else if (belowLong) {
+    if (longDown) {
+      out.action = 'sell'; out.tone = 'down';
+      out.label = '卖出（跌破长期组）';
+      R.push('净值已跌破长期组下轨且长期组下行，弱势确认，建议离场观望');
+    } else {
+      out.action = 'wait'; out.tone = 'flat';
+      out.label = '观望（跌破长期组下轨，长期组走平）';
+      R.push('净值跌破长期组下轨、长期组走平：方向未明，先观察能否站回；定投可暂缓追加');
+    }
   } else {
     out.action = 'wait'; out.tone = 'flat';
     out.label = '观望（多空信号交织）';
@@ -2379,8 +2534,62 @@ function analyzeGmmaAt(points, gmma, endIdx) {
   return out;
 }
 
-/** 顾比建议面板 HTML（内容全为数字与固定文案，无用户输入，无需转义） */
-function gmmaAdviceHtml(a) {
+/**
+ * 顾比操作建议历史回放（纯函数，v2.20）：在最近 GMMA_BT_WINDOW 个交易日内每 GMMA_BT_STEP 个交易日
+ * 调一次 analyzeGmmaAt，统计「建议买入」与「建议偏空（卖出 / 减仓）」之后 GMMA_BT_HORIZON 个交易日的复权涨跌。
+ * 返回 { ok, fromTs, toTs, evals, horizon, buy:{n,avg,winRate}, weak:{n,avg,winRate} }；样本不足返回 null。
+ * 注意：为重叠采样（非独立交易）、不含申赎费，仅用于观察规则方向与随后走势是否一致，不是收益回测。
+ */
+function gmmaAdviceBacktest(points, gmma) {
+  if (!points || !gmma || !points.length || points.length < GMMA_LONG_SEED_IDX + 2) return null;
+  var n = points.length;
+  var last = n - 1 - GMMA_BT_HORIZON;
+  var start = Math.max(GMMA_LONG_SEED_IDX, n - GMMA_BT_WINDOW);
+  if (last < start) return null;
+  var allCrosses = findGmmaCrosses(points, gmma, GMMA_LONG_SEED_IDX + 1, n - 1);
+  var buy = { n: 0, sum: 0, right: 0 }, weak = { n: 0, sum: 0, right: 0 };
+  var evals = 0;
+  for (var i = start; i <= last; i += GMMA_BT_STEP) {
+    var a = analyzeGmmaAt(points, gmma, i, allCrosses);
+    if (!a || !a.ok) continue;
+    evals++;
+    var p0 = points[i].nav, p1 = points[i + GMMA_BT_HORIZON].nav;
+    if (!(p0 > 0) || !(p1 > 0)) continue;
+    var fwd = (p1 / p0 - 1) * 100;
+    var b = null, isWeak = false;
+    if (a.action === 'buy') b = buy;
+    else if (a.action === 'sell' || a.action === 'reduce') { b = weak; isWeak = true; }
+    if (!b) continue;
+    b.n++;
+    b.sum += fwd;
+    if (isWeak ? fwd < 0 : fwd > 0) b.right++;
+  }
+  function pack(b) {
+    return { n: b.n, avg: b.n ? b.sum / b.n : null, winRate: b.n ? b.right / b.n * 100 : null };
+  }
+  return {
+    ok: true, fromTs: points[start].ts, toTs: points[last].ts, evals: evals,
+    horizon: GMMA_BT_HORIZON, buy: pack(buy), weak: pack(weak)
+  };
+}
+
+/** 历史回放文案（无样本或无效输入返回空串） */
+function gmmaBacktestHtml(bt) {
+  if (!bt || !bt.ok) return '';
+  function cell(b, isWeak) {
+    if (!b.n) return '—（0 次）';
+    var avg = (b.avg > 0 ? '+' : '') + b.avg.toFixed(2) + '%';
+    var rate = b.winRate.toFixed(0) + '%';
+    return '平均 ' + avg + '，' + (isWeak ? '其后下跌占 ' : '其后上涨占 ') + rate + '（' + b.n + ' 次）';
+  }
+  return '<div class="advice-backtest">历史回放（近 ' + bt.evals + ' 次评估 · 每 ' + GMMA_BT_STEP +
+    ' 个交易日 · 看其后 ' + bt.horizon + ' 个交易日）：买入 ' + cell(bt.buy, false) +
+    '；看空 / 减仓 ' + cell(bt.weak, true) +
+    '<div class="advice-bt-note">重叠采样、不含费用，仅看规则方向与随后走势是否一致，不是收益回测。</div></div>';
+}
+
+/** 顾比建议面板 HTML（内容全为数字与固定文案，无用户输入，无需转义）；bt 为历史回放统计（可省略） */
+function gmmaAdviceHtml(a, bt) {
   if (!a) return '';
   var toneCls = { up: 'buy', down: 'sell', info: 'hold', flat: 'wait' }[a.tone] || 'wait';
   var badgeCls = a.action === 'buy' ? 'badge-up'
@@ -2396,7 +2605,8 @@ function gmmaAdviceHtml(a) {
       '（均值 ' + fmt(s.shortAvg, 4) + '）· 长期组 ' + fmt(s.longMin, 4) + ' ~ ' + fmt(s.longMax, 4) +
       '（均值 ' + fmt(s.longAvg, 4) + '）</div>';
   }
-  h += '<div class="advice-note">仅供参考，不构成投资建议。</div>';
+  h += gmmaBacktestHtml(bt);
+  h += '<div class="advice-note">均线按含分红复权净值计算；建议只调节定投力度（看多可加投 / 看空·减仓暂缓追加，不构成赎回建议）。仅供参考，不构成投资建议。</div>';
   return h;
 }
 
@@ -2990,9 +3200,10 @@ function fundMetrics(code, now) {
     var risePeriod = currentExtremePeriod(rangePoints, 'run');
     out.curRise = risePeriod ? risePeriod.value : null;
     out.riseSellInPeriod = hasTradeAfter(recs, code, 'sell', risePeriod ? risePeriod.startTs : null);
-    // 顾比方向：完全复用形态分析对最新净值点的建议结论（与图表下方「顾比均线 · 操作建议」一致）
-    var gmma = computeGMMA(fund.points);
-    out.gmmaDir = gmmaDirFromAdvice(analyzeGmmaAt(fund.points, gmma, fund.points.length - 1));
+    // 顾比方向：完全复用形态分析对最新净值点的建议结论（与图表下方「顾比均线 · 操作建议」一致）；
+    // v2.20 起用含分红复权净值序列（消除分红除息跳空造成的假方向）
+    var gmmaData = gmmaForPoints(fund.points);
+    out.gmmaDir = gmmaDirFromAdvice(analyzeGmmaAt(gmmaData.points, gmmaData.gmma, gmmaData.points.length - 1));
   }
   return out;
 }
@@ -3007,8 +3218,10 @@ function fundMetrics(code, now) {
  *   ② 较上次买入下跌 ≥ 最大回撤 × 1/6 → 买入·较上次买入
  *   ③ 当前上涨期间没有卖出，且 当前上涨 ≥ 最大涨幅 × 1/3 → 卖出·上涨1/3
  *   ④ 较上次卖出上涨 ≥ 最大涨幅 × 1/6 → 卖出·较上次卖出
- *   ⑤ 顾比方向：与「顾比均线 · 操作建议」一致（买入 → 顾比看多；卖出/减仓 → 顾比看空；
- *      持有/观望/数据不足 → 不显示）
+ *   ⑤ 顾比方向：与「顾比均线 · 操作建议」一致（买入 → 顾比看多；卖出 → 顾比看空；减仓 → 顾比减仓；
+ *      持有/观望/数据不足 → 不显示）。定投定位：只调节追加力度，不是赎回指令。
+ *      v2.20 冲突处理：若回撤 / 较上次买入买点已命中，顾比看空 / 减仓不单独生成「卖出」信号，
+ *      改为在买点提示里注明「顾比偏空，定投以回撤买点为主」。
  * 买、卖信号可同时存在，各自标来源；忽略记录见 state.signalDismissed（key + 最新净值日指纹）。
  */
 function buildSignals(code, m, mddRefVal, mupRefVal) {
@@ -3042,11 +3255,26 @@ function buildSignals(code, m, mddRefVal, mupRefVal) {
     add('sell', 'vssell', '较上次卖出',
         '较 ' + (m.sellDate || '上次卖出') + ' 上涨 ' + fmtPct(m.vsSell) + '，达最大涨幅 ' + fmtPct(mupRefVal) + ' 的 1/6');
   }
-  // ⑤ 顾比方向（与图表「顾比均线 · 操作建议」共用同一分析结论）
+  // ⑤ 顾比方向（与图表「顾比均线 · 操作建议」共用同一分析结论；定投定位：只调节追加力度）
   var gv = m.gmmaDir;
   if (gv) {
-    if (gv.side === 'buy') add('buy', 'gmma', '顾比看多', gv.tip);
-    else if (gv.side === 'sell') add('sell', 'gmma', '顾比看空', gv.tip);
+    if (gv.side === 'buy') {
+      add('buy', 'gmma', '顾比看多', gv.tip);
+    } else {
+      // 回撤类买点优先：顾比卖点（看空 / 减仓）不单独生成卖出信号，只在买点提示里注明趋势偏弱
+      var buyTiming = false, bi;
+      for (bi = 0; bi < out.length; bi++) if (out[bi].side === 'buy') { buyTiming = true; break; }
+      if (buyTiming) {
+        var gTxt = (gv.label === '减仓' ? '减仓' : '看空');
+        for (bi = 0; bi < out.length; bi++) {
+          if (out[bi].side === 'buy') {
+            out[bi].tip += '；顾比操作建议偏空（' + gTxt + '），定投以回撤买点为主，顾比仅提示暂缓追加';
+          }
+        }
+      } else {
+        add('sell', 'gmma', '顾比' + (gv.label === '减仓' ? '减仓' : '看空'), gv.tip);
+      }
+    }
   }
   return out;
 }
@@ -4148,17 +4376,19 @@ function renderChart() {
     (latestCmp.vsSell == null ? '<span class="badge badge-base">—</span>'
       : '<span class="badge ' + badgeClass(latestCmp.vsSell) + '">' + fmtPct(latestCmp.vsSell) + '</span>') +
     '</span>';
-  // 口径披露：涨跌幅按含分红的复权口径；无上次操作时基准为区间首日
+  // 口径披露：涨跌幅按含分红的复权口径；顾比操作建议按复权净值判定；无上次操作时基准为区间首日
   legendHtml += '<span class="legend-item" style="margin-left:auto;color:var(--text-faint);font-size:12px">' +
-                '涨跌幅含分红 · 无上次操作时基准取「' + escapeHtml(rangeName) + '」首日</span>';
+                '涨跌幅含分红 · 顾比建议按复权净值判定 · 无上次操作时基准取「' + escapeHtml(rangeName) + '」首日</span>';
   $('chartLegend').innerHTML = legendHtml;
 
-  // --- 顾比均线操作建议（仅顾比模式显示；始终以最新净值为基准评估） ---
+  // --- 顾比均线操作建议（仅顾比模式显示；始终以最新净值为基准评估，v2.20 用复权序列判定） ---
   var adviceEl = $('gmmaAdvice');
   if (adviceEl) {
     if (maMode === 'gmma' && gmma) {
-      var analysis = analyzeGmmaAt(fund.points, gmma, fund.points.length - 1);
-      adviceEl.innerHTML = gmmaAdviceHtml(analysis);
+      var adjData = gmmaForPoints(fund.points);
+      var analysis = analyzeGmmaAt(adjData.points, adjData.gmma, adjData.points.length - 1);
+      var bt = gmmaAdviceBacktest(adjData.points, adjData.gmma);
+      adviceEl.innerHTML = gmmaAdviceHtml(analysis, bt);
       adviceEl.classList.remove('hidden');
       var adviceRow = $('adviceRow');
       if (adviceRow) adviceRow.classList.remove('no-advice');

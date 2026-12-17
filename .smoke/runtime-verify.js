@@ -739,6 +739,12 @@ function wait(ms) {
         adviceEl.textContent.indexOf('操作建议') >= 0 && adviceEl.querySelectorAll('li').length >= 1,
         adviceEl ? adviceEl.textContent.slice(0, 140) : 'null');
   check('建议面板含免责说明', !!adviceEl && adviceEl.textContent.indexOf('不构成投资建议') >= 0);
+  check('建议面板含历史回放（复权口径 · 定投定位）',
+        !!adviceEl && adviceEl.textContent.indexOf('历史回放') >= 0 &&
+        adviceEl.textContent.indexOf('不是收益回测') >= 0 &&
+        adviceEl.textContent.indexOf('均线按含分红复权净值计算') >= 0 &&
+        adviceEl.textContent.indexOf('只调节定投力度') >= 0,
+        adviceEl ? adviceEl.textContent.slice(-200) : 'null');
   {
     // v2.19：列表「顾比看多 / 看空」与面板操作建议结论一致（不再是独立 1 个月交叉判断）
     const advBadge = adviceEl ? adviceEl.querySelector('.advice-head .badge') : null;
@@ -771,6 +777,12 @@ function wait(ms) {
           rulesEl.textContent.indexOf('与「顾比均线 · 操作建议」一致') >= 0 &&
           rulesEl.textContent.indexOf('近半年') < 0,
           rulesEl ? rulesEl.textContent.slice(0, 160) : 'missing');
+    check('规则卡片含顾比减仓 / 复权判定 / 定投定位 / 回撤买点优先说明',
+          !!rulesEl && rulesEl.textContent.indexOf('顾比减仓') >= 0 &&
+          rulesEl.textContent.indexOf('按含分红复权净值判定') >= 0 &&
+          rulesEl.textContent.indexOf('定投定位：只调节追加力度') >= 0 &&
+          rulesEl.textContent.indexOf('以买点为主，顾比看空 / 减仓不单独生成卖出信号') >= 0,
+          rulesEl ? rulesEl.textContent.slice(0, 220) : 'missing');
     const noneBtn = doc.querySelector('#maModeGroup .range-btn[data-ma="none"]');
     if (noneBtn) {
       noneBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));

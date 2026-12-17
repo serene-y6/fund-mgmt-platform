@@ -791,20 +791,27 @@ function extractVar(name) {
   return mv ? mv[0] : '';
 }
 const src24 = [
+  extract('adjReturnPct'),
   extract('computeEMA'),
   extract('computeGMMA'),
+  extract('computeAdjNavPoints'),
+  extract('gmmaForPoints'),
   extract('gmmaGroupStats'),
   extract('computeGmmaBandStats'),
   extract('findGmmaCrosses'),
   extract('analyzeGmmaAt')
 ].filter(Boolean).join('\n') + '\n' +
   extractVar('GMMA_SHORT') + '\n' + extractVar('GMMA_LONG') + '\n' +
-  (new RegExp('var\\s+GMMA_LONG_SEED_IDX\\s*=\\s*\\d+\\s*;').exec(html) || [''])[0];
+  (new RegExp('var\\s+GMMA_LONG_SEED_IDX\\s*=\\s*\\d+\\s*;').exec(html) || [''])[0] + '\n' +
+  (new RegExp('var\\s+GMMA_SLOPE_EPS\\s*=\\s*[\\d.]+\\s*;').exec(html) || [''])[0] + '\n' +
+  (new RegExp('var\\s+GMMA_BIAS_MAX\\s*=\\s*[\\d.]+\\s*;').exec(html) || [''])[0] + '\n' +
+  (new RegExp('var\\s+GMMA_FRESH_CROSS_DAYS\\s*=\\s*\\d+\\s*;').exec(html) || [''])[0];
 
 let api24 = null;
 try {
   api24 = new Function(src24 + `
-    return { computeEMA, computeGMMA, gmmaGroupStats, computeGmmaBandStats, findGmmaCrosses, analyzeGmmaAt };
+    return { computeEMA, computeGMMA, computeAdjNavPoints, gmmaForPoints,
+             gmmaGroupStats, computeGmmaBandStats, findGmmaCrosses, analyzeGmmaAt };
   `)();
   ok('顾比计算函数可独立执行', true);
 } catch (e) {
@@ -843,7 +850,7 @@ if (api24) {
 
   /* ---- 形态分析：单边上行 → 买入；单边下行 → 卖出；恒定 → 观望 ---- */
   const upPts = [];
-  for (let i = 1; i <= 120; i++) upPts.push({ ts: i, nav: Number((1 + i * 0.01).toFixed(6)) });
+  for (let i = 1; i <= 150; i++) upPts.push({ ts: i, nav: Number((1 + i * 0.004).toFixed(6)) });
   const aUp = api24.analyzeGmmaAt(upPts, api24.computeGMMA(upPts), upPts.length - 1);
   ok('单边上行 → 建议买入', aUp.ok && aUp.action === 'buy', aUp.action + ' ' + aUp.label);
   ok('建议附带动因（≥4 条理由）', aUp.reasons.length >= 4, 'n=' + aUp.reasons.length);
@@ -885,14 +892,16 @@ if (api24) {
 console.log('\n【迭代 v2.5】基金列表顾比信号列');
 ok('存在近 N 日交叉检测函数 gmmaRecentCross 与窗口常量',
    /function\s+gmmaRecentCross\s*\(/.test(html) && /GMMA_SIGNAL_WINDOW\s*=\s*10\s*;/.test(html));
-ok('fundMetrics 输出 gmmaDir（复用顾比操作建议结论，不再只看 1 个月交叉）',
+ok('fundMetrics 输出 gmmaDir（复用顾比操作建议结论，v2.20 按复权净值）',
    /gmmaDir:\s*null/.test(html) &&
-   /out\.gmmaDir = gmmaDirFromAdvice\(analyzeGmmaAt\(fund\.points, gmma, fund\.points\.length - 1\)\)/.test(html) &&
+   /var gmmaData = gmmaForPoints\(fund\.points\);/.test(html) &&
+   /out\.gmmaDir = gmmaDirFromAdvice\(analyzeGmmaAt\(gmmaData\.points, gmmaData\.gmma, gmmaData\.points\.length - 1\)\)/.test(html) &&
    !/gmma1M/.test(html));
 ok('基金列表已删除「顾比信号」列（并入「建议买卖」列，v2.17）',
    !/<th[^>]*>顾比信号<\/th>/.test(html) && !/data-label="顾比信号"/.test(html));
-ok('顾比只并入「看多 / 看空」两个信号（不再单列金叉 / 死叉；持有 / 观望不显示）',
-   /add\('buy', 'gmma', '顾比看多'/.test(html) && /add\('sell', 'gmma', '顾比看空'/.test(html) &&
+ok('顾比并入「看多 / 看空 / 减仓」三种信号（不再单列金叉 / 死叉；持有 / 观望不显示）',
+   /add\('buy', 'gmma', '顾比看多'/.test(html) &&
+   /'顾比' \+ \(gv\.label === '减仓' \? '减仓' : '看空'\)/.test(html) &&
    !/顾比观望/.test(html) && !/顾比金叉/.test(html) && !/顾比死叉/.test(html) &&
    !/side: 'hold'/.test(html));
 ok('建议买卖列无信号时留空 —（text-faint）', /sigHtml = '<span style="color:var\(--text-faint\)">—<\/span>';/.test(html));
@@ -1326,6 +1335,7 @@ console.log('\n【迭代 v2.9】基金列表「净值日期」列');
     'function enrichRecords(){return [];}\n' +
     'function latestVsLastAction(){return { vsBuy: null, vsSell: null, buyDate: null, sellDate: null };}\n' +
     'function gmmaRecentCross(){return null;}\n' +
+    'function gmmaForPoints(){return { points: [], gmma: null };}\n' +
     'function computeGMMA(){return null;}\n' +
     'function analyzeGmmaAt(){return {ok:false,action:"none",label:"",reasons:[]};}\n' +
     (extract('currentExtremePeriod') || 'function currentExtremePeriod(){return null;}') + '\n' +
@@ -1505,6 +1515,7 @@ console.log('\n【迭代 v2.10】净值日期落后标橙');
     'function computeDrawdownMap(){return {};}\n' +
     'function sliceByRange(p){return p;}\n' +
     'function gmmaRecentCross(){return null;}\n' +
+    'function gmmaForPoints(){return { points: [], gmma: null };}\n' +
     'function computeGMMA(){return null;}\n' +
     'function analyzeGmmaAt(){return {ok:false,action:"none",label:"",reasons:[]};}\n' +
     (extract('currentExtremePeriod') || 'function currentExtremePeriod(){return null;}') + '\n' +
@@ -2336,6 +2347,20 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
        call({ gmmaDir: { side: 'sell', label: '看空', tip: 't' } }, -30, 30)
          .some((x) => x.side === 'sell' && x.label === '顾比看空') &&
        call({ gmmaDir: null }, -30, 30).every((x) => x.label.indexOf('顾比') < 0));
+
+    const sConflict = call({ curDd: -12, gmmaDir: { side: 'sell', label: '看空', tip: '顾比提示' } }, -30, 30);
+    ok('回撤买点命中 + 顾比看空：不单独生成顾比卖出信号，改在买点提示里注明（回撤买点优先）',
+       sConflict.length === 1 && sConflict[0].side === 'buy' && sConflict[0].label === '回撤1/3' &&
+       sConflict[0].tip.indexOf('顾比操作建议偏空（看空）') >= 0 &&
+       sConflict.every((x) => x.side !== 'sell'), JSON.stringify(sConflict));
+    const sReduce = call({ gmmaDir: { side: 'sell', label: '减仓', tip: '顾比减仓提示' } }, -30, 30);
+    ok('顾比减仓单独成「卖出·顾比减仓」（与顾比看空分开显示）',
+       sReduce.length === 1 && sReduce[0].side === 'sell' && sReduce[0].label === '顾比减仓',
+       JSON.stringify(sReduce));
+    const sConflictR = call({ vsBuy: -6, gmmaDir: { side: 'sell', label: '减仓', tip: 't' } }, -30, 30);
+    ok('较上次买入买点同样优先于顾比减仓（只保留买点并注明偏空）',
+       sConflictR.length === 1 && sConflictR[0].label === '较上次买入' &&
+       sConflictR[0].tip.indexOf('顾比操作建议偏空（减仓）') >= 0, JSON.stringify(sConflictR));
   }
 
   /* ---- 纯函数重放：v2.19 最大涨幅 / 当前极值期间 / 期间内交易 / 顾比方向映射 ---- */
@@ -2410,11 +2435,15 @@ console.log('\n【迭代 v2.17】最大回撤参照（每基金） / 建议买�
     const dBuy = box.gmmaDirFromAdvice(mk('buy'));
     const dSell = box.gmmaDirFromAdvice(mk('sell'));
     const dReduce = box.gmmaDirFromAdvice(mk('reduce'));
-    ok('顾比方向映射：操作建议 buy → 看多（side=buy）；sell / reduce → 看空（side=sell）',
+    ok('顾比方向映射：操作建议 buy → 看多（side=buy）；sell → 看空；reduce → 减仓（均 side=sell）',
        !!dBuy && dBuy.side === 'buy' && dBuy.label === '看多' &&
        !!dSell && dSell.side === 'sell' && dSell.label === '看空' &&
-       !!dReduce && dReduce.side === 'sell' && dReduce.label === '看空',
+       !!dReduce && dReduce.side === 'sell' && dReduce.label === '减仓',
        JSON.stringify({ dBuy, dSell, dReduce }));
+    ok('顾比方向标定投语义（看多=可加投；看空/减仓=暂缓追加且不构成赎回建议）',
+       dBuy.tip.indexOf('可正常投入或适度加投') >= 0 &&
+       dSell.tip.indexOf('暂缓追加（不构成赎回建议）') >= 0 &&
+       dReduce.tip.indexOf('暂缓追加（不构成赎回建议）') >= 0);
     ok('顾比方向映射：hold / wait / 数据不足 → null（不产生买卖提醒）',
        box.gmmaDirFromAdvice(mk('hold')) === null &&
        box.gmmaDirFromAdvice(mk('wait')) === null &&
@@ -2472,6 +2501,195 @@ console.log('\n【迭代 v2.18.1】启动.cmd 自动打开页面');
      !!m && m.cmd === 'open' && m.args[0] === u &&
      !!l && l.cmd === 'xdg-open' && l.args[0] === u,
      JSON.stringify({ w, m, l }));
+}
+
+/* ============================================================
+   迭代 v2.20：顾比操作建议定投向优化
+   （复权输入 · 斜率死区 · 乖离保护 · 回调买入优先 · 分批加仓 · 历史回放 · 冲突处理）
+   ============================================================ */
+console.log('\n【迭代 v2.20】顾比操作建议定投向优化');
+
+{
+  ok('新增复权序列函数 computeAdjNavPoints 与 gmmaForPoints（分析与均线共用复权序列）',
+     /function\s+computeAdjNavPoints\s*\(/.test(html) && /function\s+gmmaForPoints\s*\(/.test(html) &&
+     /return \{ points: adj, gmma: computeGMMA\(adj\) \};/.test(html));
+  ok('顾比判定参数：斜率死区 0.15% / 乖离上限 8% / 新鲜交叉 10 日',
+     /var GMMA_SLOPE_EPS = 0\.15;/.test(html) && /var GMMA_BIAS_MAX = 8;/.test(html) &&
+     /var GMMA_FRESH_CROSS_DAYS = 10;/.test(html) &&
+     (extract('analyzeGmmaAt') || '').indexOf('GMMA_SLOPE_EPS') >= 0 &&
+     (extract('analyzeGmmaAt') || '').indexOf('GMMA_BIAS_MAX') >= 0 &&
+     (extract('analyzeGmmaAt') || '').indexOf('GMMA_FRESH_CROSS_DAYS') >= 0);
+  ok('不再以 0 作为斜率方向阈值（无 longSlope > 0 / < 0 判定）',
+     !/longSlope\s*!=\s*null\s*&&\s*longSlope\s*>\s*0/.test(html) &&
+     !/longSlope\s*!=\s*null\s*&&\s*longSlope\s*<\s*0/.test(html) &&
+     /longSlope\s*>\s*GMMA_SLOPE_EPS/.test(extract('analyzeGmmaAt') || '') &&
+     /longSlope\s*<\s*-GMMA_SLOPE_EPS/.test(extract('analyzeGmmaAt') || ''));
+  ok('fundMetrics 与图表建议面板改用复权序列（gmmaForPoints + adjData.points）',
+     /var gmmaData = gmmaForPoints\(fund\.points\);/.test(html) &&
+     /var adjData = gmmaForPoints\(fund\.points\);/.test(html) &&
+     /analyzeGmmaAt\(adjData\.points, adjData\.gmma, adjData\.points\.length - 1\)/.test(html));
+  ok('建议面板渲染历史回放并标注复权与定投定位',
+     (extract('gmmaAdviceHtml') || '').indexOf('gmmaBacktestHtml(bt)') >= 0 &&
+     /均线按含分红复权净值计算；建议只调节定投力度/.test(html));
+  ok('历史回放函数存在（500 日窗口 / 5 日步长 / 20 日观察期）并复用预计算交叉列表（避免 O(n²)）',
+     /function\s+gmmaAdviceBacktest\s*\(/.test(html) && /function\s+gmmaBacktestHtml\s*\(/.test(html) &&
+     /var GMMA_BT_WINDOW = 500;/.test(html) && /var GMMA_BT_STEP = 5;/.test(html) &&
+     /var GMMA_BT_HORIZON = 20;/.test(html) &&
+     /function\s+analyzeGmmaAt\s*\(points, gmma, endIdx, crossesPre\)/.test(html) &&
+     /var allCrosses = findGmmaCrosses\(points, gmma, GMMA_LONG_SEED_IDX \+ 1, n - 1\);/.test(html) &&
+     /analyzeGmmaAt\(points, gmma, i, allCrosses\)/.test(html));
+  ok('规则卡片与表头同步：顾比减仓 / 复权 / 定投定位 / 以回撤买点为主',
+     /顾比减仓/.test(html) && /定投定位：只调节追加力度/.test(html) &&
+     /以买点为主，顾比看空 \/ 减仓不单独生成卖出信号/.test(html) &&
+     /按含分红复权净值判定/.test(html));
+}
+
+{
+  /* ---- 纯函数：computeAdjNavPoints 分红复权 ---- */
+  const adjP = [
+    { ts: 1, nav: 1.0, daily: 0, ac: 1.0 },
+    { ts: 2, nav: 1.2, daily: 20, ac: 1.2 },
+    { ts: 3, nav: 1.14, daily: 0, ac: 1.2 },   // 分红除息：单位净值 -5%，总回报 daily=0
+    { ts: 4, nav: 1.254, daily: 10, ac: 1.314 }
+  ];
+  const adj = api24 ? api24.computeAdjNavPoints(adjP) : [];
+  ok('复权序列：等长、ts 对齐、末点 = 最新单位净值',
+     adj.length === adjP.length && adj.every((x, i) => x.ts === adjP[i].ts) &&
+     Math.abs(adj[3].nav - 1.254) < 1e-9, JSON.stringify(adj));
+  ok('复权序列：分红除息日总回报不下跌（单位净值 -5% → 复权价不变）',
+     adj.length === 4 && Math.abs(adj[2].nav - adj[1].nav) < 1e-9,
+     adj.length === 4 ? (adj[1].nav + ' -> ' + adj[2].nav) : 'missing');
+  ok('复权序列：含分红日 daily=10% → 复权价涨 10%',
+     adj.length === 4 && Math.abs((adj[3].nav / adj[2].nav - 1) * 100 - 10) < 1e-6);
+  const adjAc = api24 ? api24.computeAdjNavPoints([
+    { ts: 1, nav: 1.2, daily: null, ac: 1.2 },
+    { ts: 2, nav: 1.14, daily: null, ac: 1.2 }   // daily 缺失：用累计净值差把 0.06 分红加回
+  ]) : [];
+  ok('复权序列：daily 缺失时用累计净值差修正分红',
+     adjAc.length === 2 && Math.abs(adjAc[1].nav - adjAc[0].nav) < 1e-9,
+     JSON.stringify(adjAc));
+  ok('复权序列：空 / null 返回 []',
+     api24 && api24.computeAdjNavPoints([]).length === 0 && api24.computeAdjNavPoints(null).length === 0);
+}
+
+if (api24) {
+  /* ---- 规则链重放：用可控的「假 GMMA」逐条验证新分支 ---- */
+  function mockGmma(N, sAvg, lAvg, sSpread, lSpread) {
+    const offs = [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5];
+    const mk = (fn, sp) => offs.map((o) => {
+      const m = {};
+      for (let i = 0; i < N; i++) m[1000 + i] = fn(i) + o * sp;
+      return m;
+    });
+    return { short: mk(sAvg, sSpread), long: mk(lAvg, lSpread) };
+  }
+  function mockPts(N, price) {
+    const a = [];
+    for (let i = 0; i < N; i++) a.push({ ts: 1000 + i, nav: price(i) });
+    return a;
+  }
+  function run(N, sAvg, lAvg, price, sSpread, lSpread) {
+    return api24.analyzeGmmaAt(mockPts(N, price),
+      mockGmma(N, sAvg, lAvg, sSpread == null ? 0.2 : sSpread, lSpread == null ? 0.4 : lSpread), N - 1);
+  }
+  const N = 70;
+
+  const aFlatSlope = run(N, () => 102, () => 100, () => 101);
+  ok('长期组 5 日斜率 0（死区内）→ 走平，不给买入 / 卖出',
+     aFlatSlope.action === 'wait' && /走平/.test(aFlatSlope.label),
+     aFlatSlope.action + ' ' + aFlatSlope.label);
+
+  const aEps = run(N, () => 103, (i) => 100 + 0.01 * i, () => 102);
+  ok('长期组斜率 +0.05%（< 死区 0.15%）仍算走平（不再当上行）',
+     aEps.action === 'wait' && /走平/.test(aEps.label), aEps.action + ' ' + aEps.label);
+
+  const aBias = run(N, (i) => 108 + 0.04 * i, (i) => 99 + 0.035 * i, () => 112);
+  ok('乖离 > 8%：多头确认降级为「持有（乖离偏高，不追高）」',
+     aBias.action === 'hold' && /乖离偏高/.test(aBias.label) && aBias.stats.bias > 8,
+     aBias.action + ' ' + aBias.label + ' bias=' + (aBias.stats && aBias.stats.bias.toFixed(2)));
+
+  const aDip = run(N, (i) => 102 + 0.05 * i, (i) => 99.5 + 0.04 * i, () => 102.1);
+  ok('多头排列完整 + 净值回踩长期组带内 → 回调买入（不再因排列强只给持有）',
+     aDip.action === 'buy' && /多头趋势中的长期组支撑/.test(aDip.label),
+     aDip.action + ' ' + aDip.label);
+
+  const aDeep = run(N, () => 97, (i) => 98 + 0.04 * i, () => 95);
+  ok('跌破长期组下轨但长期组仍上行（无新鲜交叉）→ 分批加仓',
+     aDeep.action === 'buy' && /分批加仓/.test(aDeep.label), aDeep.action + ' ' + aDeep.label);
+
+  const sCrossUp = (i) => (i <= 66 ? 95 : 105);
+  const aGoldenBelow = run(N, sCrossUp, () => 100, () => 90);
+  ok('金叉但净值仍在长期组下轨下方 → 观望（金叉位置防护）',
+     aGoldenBelow.action === 'wait' && /金叉但净值仍在长期组下轨下方/.test(aGoldenBelow.label),
+     aGoldenBelow.action + ' ' + aGoldenBelow.label);
+
+  const aGoldenBuy = run(N, sCrossUp, (i) => 99 + 0.04 * i, () => 102.5);
+  ok('金叉 + 长期组上行 + 净值站上带内 / 上方 + 乖离可控 → 买入',
+     aGoldenBuy.action === 'buy' && /金叉 \+ 长期组转多/.test(aGoldenBuy.label),
+     aGoldenBuy.action + ' ' + aGoldenBuy.label);
+
+  const sCrossDown = (i) => (i <= 66 ? 105 : 95);
+  const aDeathUp = run(N, sCrossDown, (i) => 99 + 0.04 * i, () => 100);
+  ok('死叉但长期组仍上行 → 持有（不直接给看空）',
+     aDeathUp.action === 'hold' && /死叉但长期组仍上行/.test(aDeathUp.label),
+     aDeathUp.action + ' ' + aDeathUp.label);
+
+  const aDeathFlat = run(N, sCrossDown, () => 100, () => 100);
+  ok('死叉且长期组走平 → 持有（方向未确认）',
+     aDeathFlat.action === 'hold' && /死叉但长期组走平/.test(aDeathFlat.label),
+     aDeathFlat.action + ' ' + aDeathFlat.label);
+
+  const aRebound = run(N, (i) => 90 + 0.05 * i, (i) => 105 - 0.05 * i, () => 92);
+  ok('空头趋势中的短线反弹 → 减仓（与「卖出确认」区分）',
+     aRebound.action === 'reduce' && /空头趋势中的短线反弹/.test(aRebound.label),
+     aRebound.action + ' ' + aRebound.label);
+
+  const aBreak = run(N, () => 103, (i) => 105 - 0.05 * i, () => 99, 4, 0.4);
+  ok('跌破长期组下轨且长期组下行 → 卖出（跌破长期组）',
+     aBreak.action === 'sell' && /卖出（跌破长期组）/.test(aBreak.label),
+     aBreak.action + ' ' + aBreak.label);
+}
+
+{
+  /* ---- 纯函数：历史回放 gmmaAdviceBacktest / gmmaBacktestHtml ---- */
+  const btSrc = src24 + '\n' +
+    (new RegExp('var\\s+GMMA_BT_WINDOW\\s*=\\s*\\d+\\s*;').exec(html) || [''])[0] + '\n' +
+    (new RegExp('var\\s+GMMA_BT_STEP\\s*=\\s*\\d+\\s*;').exec(html) || [''])[0] + '\n' +
+    (new RegExp('var\\s+GMMA_BT_HORIZON\\s*=\\s*\\d+\\s*;').exec(html) || [''])[0] + '\n' +
+    (extract('gmmaAdviceBacktest') || '') + '\n' +
+    (extract('gmmaBacktestHtml') || '') + '\n' +
+    'return { gmmaAdviceBacktest: gmmaAdviceBacktest, gmmaBacktestHtml: gmmaBacktestHtml, computeGMMA: computeGMMA };';
+  let btApi = null;
+  try {
+    btApi = new Function(btSrc)();
+    ok('历史回放纯函数可独立执行', typeof btApi.gmmaAdviceBacktest === 'function');
+  } catch (e) {
+    ok('历史回放纯函数可独立执行', false, e.message);
+  }
+  if (btApi) {
+    const rise = [], fall = [];
+    let v1 = 1, v2 = 10;
+    for (let i = 0; i < 300; i++) {
+      rise.push({ ts: 1000 + i, nav: Number(v1.toFixed(6)) }); v1 *= 1.004;
+      fall.push({ ts: 1000 + i, nav: Number(v2.toFixed(6)) }); v2 *= 0.998;
+    }
+    const btRise = btApi.gmmaAdviceBacktest(rise, btApi.computeGMMA(rise));
+    ok('回放：单边上行 → 买入桶有样本、其后 20 日全部上涨（winRate 100%）、无看空样本',
+       !!btRise && btRise.ok && btRise.buy.n > 0 && Math.abs(btRise.buy.winRate - 100) < 1e-9 &&
+       btRise.weak.n === 0 && btRise.evals > 0,
+       btRise ? JSON.stringify({ buy: btRise.buy, weak: btRise.weak, evals: btRise.evals }) : 'null');
+    const btFall = btApi.gmmaAdviceBacktest(fall, btApi.computeGMMA(fall));
+    ok('回放：单边下行 → 看空 / 减仓桶有样本、其后 20 日全部下跌（winRate 100%）',
+       !!btFall && btFall.ok && btFall.weak.n > 0 && Math.abs(btFall.weak.winRate - 100) < 1e-9 &&
+       btFall.buy.n === 0,
+       btFall ? JSON.stringify({ buy: btFall.buy, weak: btFall.weak }) : 'null');
+    ok('回放：数据不足（< 60+20 点）→ null',
+       btApi.gmmaAdviceBacktest(rise.slice(0, 70), btApi.computeGMMA(rise.slice(0, 70))) === null);
+    const btHtml = btApi.gmmaBacktestHtml(btRise);
+    ok('回放文案含「历史回放」与限制说明（重叠采样 / 非收益回测），空数据返回空串',
+       btHtml.indexOf('历史回放') >= 0 && btHtml.indexOf('不是收益回测') >= 0 &&
+       btApi.gmmaBacktestHtml(null) === '');
+  }
 }
 
 /* ============================================================
